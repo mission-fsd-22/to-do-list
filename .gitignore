@@ -4,4 +4,10 @@
 .agents/skills/atlas-skills/
 .atlas/
 atlas-workflow.local.yaml
+node_modules/
+.env
+.env.*
+!.env.example
+test-results/
+playwright-report/
 # <<< atlas-skills >>>

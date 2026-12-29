@@ -1,0 +1,26 @@
+{
+  "name": "daily-workspace",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "migrate": "node src/migrate.js",
+    "lint": "eslint src tests playwright.config.js eslint.config.js",
+    "format": "prettier --write src tests playwright.config.js eslint.config.js",
+    "format:check": "prettier --check src tests playwright.config.js eslint.config.js",
+    "test": "playwright test --project=chromium",
+    "test:db": "node tests/db-integration.js"
+  },
+  "dependencies": {
+    "express": "5.3.0",
+    "mysql2": "3.27.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "eslint": "10.17.0",
+    "prettier": "3.10.3"
+  },
+  "engines": {
+    "node": ">=24 <25"
+  }
+}
