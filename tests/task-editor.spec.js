@@ -199,9 +199,9 @@ test("Delta formats and malicious content stay bounded", async ({ page }) => {
   ]);
   expect(
     await page.evaluate(async () => {
-      const { validEditorContent } = await import("/task-editor.js");
+      const { validTaskContent } = await import("/task-rich-content.js");
       window.__injected = false;
-      return validEditorContent({
+      return validTaskContent({
         format: "quill-delta",
         version: 1,
         data: {
@@ -212,11 +212,21 @@ test("Delta formats and malicious content stay bounded", async ({ page }) => {
   ).toBe(false);
   expect(
     await page.evaluate(async () => {
-      const { validEditorContent } = await import("/task-editor.js");
-      return validEditorContent({
+      const { validTaskContent } = await import("/task-rich-content.js");
+      return validTaskContent({
         format: "quill-delta",
         version: 1,
         data: { ops: [{ insert: "Text\n", attributes: null }] },
+      });
+    }),
+  ).toBe(false);
+  expect(
+    await page.evaluate(async () => {
+      const { validTaskContent } = await import("/task-rich-content.js");
+      return validTaskContent({
+        format: "quill-delta",
+        version: 1,
+        data: { ops: [{}, { insert: "\n" }] },
       });
     }),
   ).toBe(false);
@@ -263,3 +273,122 @@ test("save failure preserves draft and blocked asset disables save", async ({
   await expect(page.getByRole("button", { name: "Save task" })).toBeDisabled();
   await capture(page, "current-editor-asset-failure");
 });
+
+for (const asset of ["quill.js", "quill.snow.css"])
+  for (const viewport of [
+    { name: "desktop", width: 1280, height: 900 },
+    { name: "mobile", width: 390, height: 844 },
+  ]) {
+    test(`shared rich content ${asset} failure and retry ${viewport.name}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await fixture(page);
+      await page.evaluate(async (task) => {
+        const { createTaskList } = await import("/task-list.js");
+        const list = createTaskList(document.querySelector("#tasks"), {
+          onChecklist: () => {},
+        });
+        window.showTaskFixture = () => list.setTasks([task]);
+      }, sampleTask);
+      await page.route(`**/vendor/quill/${asset}`, (route) => route.abort());
+      await page.evaluate(() => window.showTaskFixture());
+      await expect(page.locator(".preview-wrap")).toContainText("Review notes");
+      await expect(page.locator(".preview-wrap .ql-editor")).toHaveCount(0);
+      await capture(page, `current-${viewport.name}-list-${asset}-failure`);
+      await page.locator("#new").click();
+      await expect(page.locator("#task-editor-error")).toContainText(
+        "unavailable",
+      );
+      await expect(
+        page.getByRole("button", { name: "Save task" }),
+      ).toBeDisabled();
+      await capture(page, `current-${viewport.name}-editor-${asset}-failure`);
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await page.unroute(`**/vendor/quill/${asset}`);
+      await page.evaluate(() => window.showTaskFixture());
+      await expect(page.locator(".preview-wrap .ql-editor")).toContainText(
+        "Review notes",
+      );
+      await page.locator("#new").click();
+      await expect(
+        page.getByRole("button", { name: "Save task" }),
+      ).toBeEnabled();
+      await capture(page, `current-${viewport.name}-${asset}-recovered`);
+    });
+  }
+
+test("list refuses hostile Delta before Quill rendering", async ({ page }) => {
+  await fixture(page);
+  await page.evaluate(async (task) => {
+    const { createTaskList } = await import("/task-list.js");
+    window.__injected = 0;
+    task.content.data.ops = [
+      { insert: { image: "javascript:window.__injected=1" } },
+      { insert: "\n" },
+    ];
+    createTaskList(document.querySelector("#tasks"), {}).setTasks([task]);
+  }, sampleTask);
+  await expect(page.locator(".preview-wrap")).toHaveText(
+    "Unable to display details.",
+  );
+  await expect(page.locator(".preview-wrap .ql-editor")).toHaveCount(0);
+  expect(await page.evaluate(() => window.__injected)).toBe(0);
+});
+
+for (const viewport of [
+  { name: "desktop", width: 1280, height: 900 },
+  { name: "mobile", width: 390, height: 844 },
+]) {
+  test(`source and current task detail ${viewport.name}`, async ({
+    page,
+    browser,
+  }) => {
+    await page.setViewportSize(viewport);
+    await fixture(page);
+    await page.evaluate(async (task) => {
+      const { createTaskList } = await import("/task-list.js");
+      createTaskList(document.querySelector("#tasks"), {}).setTasks([task]);
+    }, sampleTask);
+    await expect(page.locator(".preview-wrap .ql-editor")).toContainText(
+      "Review notes",
+    );
+    if (evidence)
+      await page.locator("#tasks").screenshot({
+        path: resolve(evidence, `current-${viewport.name}-task-detail.png`),
+      });
+    await page.getByRole("button", { name: "Show full details" }).click();
+    await expect(page.locator(".preview-wrap")).not.toHaveClass(/clipped/);
+    if (evidence)
+      await page.locator("#tasks").screenshot({
+        path: resolve(evidence, `current-${viewport.name}-task-expanded.png`),
+      });
+    const sourcePage = await browser.newPage({ viewport });
+    try {
+      await sourcePage.goto(`file:///${source.replaceAll("\\", "/")}`);
+      await sourcePage.evaluate((task) => {
+        window.__sourceTask = task;
+        window.eval(
+          "db.tasks.push({...window.__sourceTask, userId:db.users[0].id, modifiedAt:window.__sourceTask.updatedAt});enterAccount(db.users[0])",
+        );
+      }, sampleTask);
+      await expect(sourcePage.locator("#tasks")).toContainText("Review notes");
+      if (evidence)
+        await sourcePage.locator("#tasks").screenshot({
+          path: resolve(evidence, `source-${viewport.name}-task-detail.png`),
+        });
+      await sourcePage
+        .getByRole("button", { name: "Show full details" })
+        .click();
+      await expect(sourcePage.locator(".preview-wrap")).not.toHaveClass(
+        /clipped/,
+      );
+      if (evidence)
+        await sourcePage.locator("#tasks").screenshot({
+          path: resolve(evidence, `source-${viewport.name}-task-expanded.png`),
+        });
+    } finally {
+      await sourcePage.close();
+    }
+  });
+}

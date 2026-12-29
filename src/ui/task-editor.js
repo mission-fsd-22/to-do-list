@@ -1,19 +1,10 @@
-/* global document, window, TextEncoder */
-
-const emptyContent = () => ({
-  format: "quill-delta",
-  version: 1,
-  data: { ops: [{ insert: "\n" }] },
-});
-const allowedFormats = new Set([
-  "bold",
-  "italic",
-  "underline",
-  "blockquote",
-  "code-block",
-  "header",
-  "list",
-]);
+/* global document */
+import {
+  emptyTaskContent,
+  loadTaskQuill,
+  taskQuillFormats,
+  validTaskContent,
+} from "./task-rich-content.js";
 const validDate = (value) => {
   if (value === null) return true;
   if (typeof value !== "string") return false;
@@ -28,114 +19,6 @@ const validDate = (value) => {
     date.getUTCDate() === day
   );
 };
-
-export function validEditorContent(content) {
-  if (
-    content?.format !== "quill-delta" ||
-    content.version !== 1 ||
-    !Array.isArray(content.data?.ops) ||
-    Object.keys(content).sort().join() !== "data,format,version" ||
-    Object.keys(content.data).join() !== "ops"
-  )
-    return false;
-  const ops = content.data.ops;
-  if (
-    !ops.length ||
-    ops.length > 2000 ||
-    new TextEncoder().encode(JSON.stringify(content)).length > 64 * 1024
-  )
-    return false;
-  let length = 0;
-  for (const op of ops) {
-    if (
-      !op ||
-      typeof op !== "object" ||
-      Array.isArray(op) ||
-      Object.keys(op).some((key) => !["insert", "attributes"].includes(key))
-    )
-      return false;
-    if (typeof op.insert === "string") {
-      if (!op.insert || op.insert.includes("\0")) return false;
-      length += [...op.insert].length;
-      if (length > 30000) return false;
-    } else if (
-      !op.insert ||
-      Object.keys(op.insert).length !== 1 ||
-      op.insert.divider !== true
-    )
-      return false;
-    if (Object.hasOwn(op, "attributes")) {
-      if (
-        !op.attributes ||
-        typeof op.attributes !== "object" ||
-        Array.isArray(op.attributes) ||
-        !Object.keys(op.attributes).length
-      )
-        return false;
-      for (const [name, value] of Object.entries(op.attributes)) {
-        if (!allowedFormats.has(name)) return false;
-        if (
-          ["bold", "italic", "underline", "blockquote", "code-block"].includes(
-            name,
-          ) &&
-          value === true
-        )
-          continue;
-        if (name === "header" && [1, 2].includes(value)) continue;
-        if (
-          name === "list" &&
-          ["bullet", "ordered", "checked", "unchecked"].includes(value)
-        )
-          continue;
-        return false;
-      }
-    }
-  }
-  return (
-    typeof ops.at(-1).insert === "string" && ops.at(-1).insert.endsWith("\n")
-  );
-}
-
-function loadQuillScript() {
-  if (window.Quill) return Promise.resolve(window.Quill);
-  return new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = "/vendor/quill/quill.js";
-    script.onload = () =>
-      window.Quill
-        ? resolve(window.Quill)
-        : reject(new Error("Quill unavailable"));
-    script.onerror = () => reject(new Error("Quill unavailable"));
-    document.head.append(script);
-  });
-}
-
-let quillLoad;
-async function loadQuillAssets() {
-  if (!document.querySelector("link[data-task-editor-quill]")) {
-    await new Promise((resolve, reject) => {
-      const link = document.createElement("link");
-      link.rel = "stylesheet";
-      link.href = "/vendor/quill/quill.snow.css";
-      link.dataset.taskEditorQuill = "";
-      link.onload = resolve;
-      link.onerror = () => {
-        link.remove();
-        reject(new Error("Quill stylesheet unavailable"));
-      };
-      document.head.append(link);
-    });
-  }
-  return loadQuillScript();
-}
-
-export function loadQuill() {
-  quillLoad ||= loadQuillAssets().catch((error) => {
-    quillLoad = null;
-    throw error;
-  });
-  return quillLoad;
-}
 
 function localDay() {
   const date = new Date();
@@ -248,7 +131,7 @@ export function createTaskEditor(host, { onSave, onCancel } = {}) {
       return error("Enter a valid date.");
     if (startDate && dueDate && dueDate < startDate)
       return error("Due date must not precede start date.");
-    if (!validEditorContent(content))
+    if (!validTaskContent(content))
       return error("Task details contain unsupported content.");
     error("");
     saving = true;
@@ -283,7 +166,7 @@ export function createTaskEditor(host, { onSave, onCancel } = {}) {
         !task.title.trim() ||
         !validDate(task.startDate) ||
         !validDate(task.dueDate) ||
-        !validEditorContent(task.content) ||
+        !validTaskContent(task.content) ||
         !["TODO", "DONE"].includes(task.status) ||
         !["LOW", "MEDIUM", "HIGH"].includes(task.priority))
     )
@@ -308,21 +191,14 @@ export function createTaskEditor(host, { onSave, onCancel } = {}) {
     dialog.showModal();
     get("title").focus();
     try {
-      const Quill = await loadQuill();
+      const Quill = await loadTaskQuill();
       if (!dialog.open) return;
-      if (!Quill.imports["formats/divider"]) {
-        const BlockEmbed = Quill.import("blots/block/embed");
-        class Divider extends BlockEmbed {}
-        Divider.blotName = "divider";
-        Divider.tagName = "HR";
-        Quill.register(Divider);
-      }
       if (!quill) {
         get("content").replaceChildren();
         quill = new Quill(get("content"), {
           theme: "snow",
           placeholder: "Write your task details here…",
-          formats: [...allowedFormats, "divider"],
+          formats: [...taskQuillFormats],
           modules: {
             toolbar: "#task-editor-ribbon",
             history: { delay: 500, maxStack: 100, userOnly: true },
@@ -330,7 +206,10 @@ export function createTaskEditor(host, { onSave, onCancel } = {}) {
         });
         quill.root.setAttribute("aria-label", "Task details");
       }
-      quill.setContents(task?.content?.data || emptyContent().data, "silent");
+      quill.setContents(
+        task?.content?.data || emptyTaskContent().data,
+        "silent",
+      );
       quill.history.clear();
       save.disabled = false;
     } catch {

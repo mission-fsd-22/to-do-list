@@ -1,5 +1,9 @@
 /* global document */
-import { loadQuill, validEditorContent } from "./task-editor.js";
+import {
+  loadTaskQuill,
+  taskQuillFormats,
+  validTaskContent,
+} from "./task-rich-content.js";
 
 const labels = [
   "",
@@ -75,29 +79,13 @@ export function createTaskList(host, actions) {
         .join("");
     };
     try {
-      const Quill = await loadQuill();
+      const Quill = await loadTaskQuill();
       if (revision !== currentRevision || !hostElement.isConnected) return;
-      if (!Quill.imports["formats/divider"]) {
-        const BlockEmbed = Quill.import("blots/block/embed");
-        class Divider extends BlockEmbed {}
-        Divider.blotName = "divider";
-        Divider.tagName = "HR";
-        Quill.register(Divider);
-      }
       const quill = new Quill(hostElement, {
         readOnly: true,
         modules: { toolbar: false },
         theme: null,
-        formats: [
-          "bold",
-          "italic",
-          "underline",
-          "blockquote",
-          "code-block",
-          "header",
-          "list",
-          "divider",
-        ],
+        formats: [...taskQuillFormats],
       });
       quill.setContents(task.content.data, "silent");
       hostElement.addEventListener("click", (event) => {
@@ -190,7 +178,7 @@ export function createTaskList(host, actions) {
       const previewHost = node("div");
       preview.append(previewHost);
       cell.append(preview);
-      if (validEditorContent(task.content)) {
+      if (validTaskContent(task.content)) {
         const count = progress(task.content);
         if (count.total)
           cell.append(
