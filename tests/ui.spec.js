@@ -32,20 +32,55 @@ async function capture(page, name) {
     });
 }
 
+async function openVisualWorkspace(page, visualProfile = profile) {
+  // Only this browser page receives the visual profile; account-client remains
+  // the sole owner of the shell state after its profile bootstrap completes.
+  await page.route("**/api/profile", (route) =>
+    route.fulfill({ json: visualProfile }),
+  );
+  await page.route("**/api/tasks", (route) =>
+    route.fulfill({ json: { tasks: [] } }),
+  );
+  await page.goto(base);
+  await expect(page.locator("#profile")).toContainText(visualProfile.name);
+  await expect(page.locator("#tasks")).toHaveText(
+    "No tasks match the current filters.",
+  );
+}
+
 test("shell changes at the 700px breakpoint", async ({ page }) => {
   await page.setViewportSize({ width: 701, height: 800 });
-  await page.goto(base);
-  await setVisualState(page, { view: "workspace", profile });
+  await openVisualWorkspace(page);
   await expect(page.locator("#sidebar")).toBeVisible();
   await expect(page.locator("#mobileMenu")).toBeHidden();
+  expect(await page.locator("#sidebar").evaluate((node) => node.inert)).toBe(
+    false,
+  );
   await capture(page, "current-701-workspace");
   await page.setViewportSize({ width: 700, height: 800 });
   await expect(page.locator("#mobileMenu")).toBeVisible();
   await expect(page.locator("#sidebar")).toBeHidden();
+  expect(await page.locator("#sidebar").evaluate((node) => node.inert)).toBe(
+    true,
+  );
   await capture(page, "current-700-workspace");
   await page.locator("#mobileMenu").click();
+  await expect(page.locator("#mobileMenu")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await expect(page.locator("#mobileClose")).toBeFocused();
+  expect(await page.locator("#sidebar").evaluate((node) => node.inert)).toBe(
+    false,
+  );
+  await capture(page, "current-700-drawer");
   await page.setViewportSize({ width: 701, height: 800 });
   await expect(page.locator("#sidebar")).toBeVisible();
+  await expect(page.locator("#mobileMenu")).toBeHidden();
+  await expect(page.locator("#mobileMenu")).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
   expect(await page.locator("#sidebar").evaluate((node) => node.inert)).toBe(
     false,
   );
@@ -116,12 +151,8 @@ test("source list reference at desktop and mobile widths", async ({
 });
 
 test("profile and auth errors render as text", async ({ page }) => {
-  await page.goto(base);
   const unsafe = "<img src=x onerror=alert(1)>";
-  await setVisualState(page, {
-    view: "workspace",
-    profile: { name: unsafe, jobTitle: unsafe },
-  });
+  await openVisualWorkspace(page, { name: unsafe, jobTitle: unsafe });
   await expect(page.locator("#profile")).toContainText(unsafe);
   await expect(page.locator("#profile img")).toHaveCount(0);
   await setVisualState(page, { view: "login", profile: null, error: unsafe });
@@ -202,8 +233,7 @@ for (const viewport of [
     });
 
     test("empty shell and responsive navigation", async ({ page, browser }) => {
-      await page.goto(base);
-      await setVisualState(page, { view: "workspace", profile });
+      await openVisualWorkspace(page);
       await expect(page.locator("#welcome")).toBeHidden();
       await expect(page.locator("#heading")).toHaveText("My Tasks");
       await expect(page.locator("#profile")).toContainText(profile.name);
