@@ -68,8 +68,138 @@ async function mutate(pool, callback) {
   });
 }
 
-export function listTasks(pool, accountId) {
+const viewPredicates = {
+  All: "TRUE",
+  Today: "t.status = 'TODO' AND (t.start_date = ? OR t.due_date = ?)",
+  Upcoming: "t.status = 'TODO' AND (t.start_date > ? OR t.due_date > ?)",
+  "To Do": "t.status = 'TODO'",
+  Completed: "t.status = 'DONE'",
+  Overdue: "t.status = 'TODO' AND t.due_date < ?",
+};
+const dateColumns = {
+  startDate: "t.start_date",
+  dueDate: "t.due_date",
+  createdAt: "t.created_at",
+  modifiedAt: "t.updated_at",
+  completedAt: "t.completed_at",
+};
+const sortColumns = {
+  ...dateColumns,
+  title: "t.title",
+  priority: "FIELD(t.priority, 'LOW', 'MEDIUM', 'HIGH')",
+};
+
+function viewParameters(view, day) {
+  if (view === "Today" || view === "Upcoming") return [day, day];
+  if (view === "Overdue") return [day];
+  return [];
+}
+
+function filteredPredicate(accountId, criteria) {
+  const parts = ["t.account_id = ?", `(${viewPredicates[criteria.view]})`];
+  const values = [
+    accountId,
+    ...viewParameters(criteria.view, criteria.localDay),
+  ];
+  if (criteria.search) {
+    parts.push("LOWER(t.title) LIKE LOWER(?) ESCAPE '='");
+    values.push(
+      `%${criteria.search.replace(/[=%_]/g, (match) => `=${match}`)}%`,
+    );
+  }
+  if (criteria.priority) {
+    parts.push("t.priority = ?");
+    values.push(criteria.priority);
+  }
+  if (criteria.from) {
+    parts.push(`${dateColumns[criteria.dateField]} >= ?`);
+    values.push(
+      criteria.dateField.endsWith("At") ? criteria.fromInstant : criteria.from,
+    );
+  }
+  if (criteria.to) {
+    parts.push(
+      `${dateColumns[criteria.dateField]} ${criteria.dateField.endsWith("At") ? "<" : "<="} ?`,
+    );
+    values.push(
+      criteria.dateField.endsWith("At") ? criteria.toExclusive : criteria.to,
+    );
+  }
+  return { sql: parts.join(" AND "), values };
+}
+
+function countExpression(view) {
+  return `SUM(CASE WHEN ${viewPredicates[view]} THEN 1 ELSE 0 END)`;
+}
+
+async function discover(connection, accountId, criteria) {
+  const predicate = filteredPredicate(accountId, criteria);
+  await connection.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+  await connection.query(
+    "START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY",
+  );
+  try {
+    const [countRows] = await connection.execute(
+      `SELECT ${countExpression("Today")} AS Today,
+       ${countExpression("Upcoming")} AS Upcoming,
+       ${countExpression("To Do")} AS ToDo,
+       ${countExpression("Completed")} AS Completed,
+       ${countExpression("Overdue")} AS Overdue
+       FROM tasks t WHERE t.account_id = ?`,
+      [
+        criteria.localDay,
+        criteria.localDay,
+        criteria.localDay,
+        criteria.localDay,
+        criteria.localDay,
+        accountId,
+      ],
+    );
+    const [totalRows] = await connection.execute(
+      `SELECT COUNT(*) AS total FROM tasks t WHERE ${predicate.sql}`,
+      predicate.values,
+    );
+    const total = Number(totalRows[0].total);
+    const page = Math.min(
+      criteria.page,
+      Math.max(1, Math.ceil(total / criteria.pageSize)),
+    );
+    const column = sortColumns[criteria.sort];
+    const direction = criteria.order.toUpperCase();
+    const [rows] = await connection.execute(
+      `SELECT ${taskColumns} ${taskFrom} WHERE ${predicate.sql}
+       ORDER BY ${column} IS NULL ASC, ${column} ${direction}, t.id DESC
+       LIMIT ? OFFSET ?`,
+      [...predicate.values, criteria.pageSize, (page - 1) * criteria.pageSize],
+    );
+    await connection.commit();
+    const counts = countRows[0];
+    return {
+      tasks: rows.map(taskJson),
+      counts: {
+        Today: Number(counts.Today),
+        Upcoming: Number(counts.Upcoming),
+        "To Do": Number(counts.ToDo),
+        Completed: Number(counts.Completed),
+        Overdue: Number(counts.Overdue),
+      },
+      total,
+      page,
+      pageSize: criteria.pageSize,
+    };
+  } catch (error) {
+    try {
+      await connection.rollback();
+    } catch {
+      connection.destroy();
+    }
+    throw error;
+  }
+}
+
+export function listTasks(pool, accountId, criteria = null) {
   return withConnection(pool, async (connection) => {
+    if (criteria) return discover(connection, accountId, criteria);
     const [rows] = await connection.execute(
       `SELECT ${taskColumns} ${taskFrom} WHERE t.account_id = ? ORDER BY t.updated_at DESC, t.id DESC`,
       [accountId],

@@ -1,6 +1,7 @@
 import express from "express";
 import { fileURLToPath } from "node:url";
 import { probeDb } from "./db.js";
+import { validateDiscoveryQuery } from "./task-discovery.js";
 import {
   TaskValidationError,
   validateTaskDraft,
@@ -168,7 +169,9 @@ export function createApp(pool, { cookieSecure = false } = {}) {
   );
   app.get("/api/tasks", (request, response) =>
     taskRequest(request, response, async (accountId) => {
-      response.status(200).json({ tasks: await listTasks(pool, accountId) });
+      const criteria = validateDiscoveryQuery(request.originalUrl);
+      const result = await listTasks(pool, accountId, criteria);
+      response.status(200).json(criteria ? result : { tasks: result });
     }),
   );
   app.get("/api/tasks/:id", (request, response) =>

@@ -501,6 +501,369 @@ try {
     ),
     ["Bob one"],
   );
+  const discovery = (query, cookie = alice.cookie) =>
+    api(`/api/tasks?localDay=2026-03-08${query}`, { cookie });
+  const emptyAccount = await account("Empty");
+  assert.deepEqual((await discovery("&page=99", emptyAccount.cookie)).body, {
+    tasks: [],
+    counts: { Today: 0, Upcoming: 0, "To Do": 0, Completed: 0, Overdue: 0 },
+    total: 0,
+    page: 1,
+    pageSize: 10,
+  });
+  const first = await api("/api/tasks", {
+    method: "POST",
+    body: { ...draft, title: "First", startDate: null, dueDate: "2026-03-08" },
+    cookie: emptyAccount.cookie,
+  });
+  assert.equal(first.status, 201);
+  assert.deepEqual(
+    (await discovery("&view=Today&page=99", emptyAccount.cookie)).body.counts,
+    {
+      Today: 1,
+      Upcoming: 0,
+      "To Do": 1,
+      Completed: 0,
+      Overdue: 0,
+    },
+  );
+  assert.equal(
+    (await discovery("&view=Today&page=99", emptyAccount.cookie)).body.page,
+    1,
+  );
+  const fixture = [
+    ["Plan launch", "TODO", "HIGH", "2026-03-08", "2026-03-10"],
+    ["File taxes", "TODO", "LOW", null, "2026-03-07"],
+    ["Plan travel", "TODO", "MEDIUM", "2026-03-10", null],
+    ["Open inbox", "TODO", "LOW", null, null],
+    ["File archive", "DONE", "HIGH", null, "2026-03-07"],
+    ["Call team", "TODO", "MEDIUM", "2026-03-09", "2026-03-09"],
+    ["Anomalous row", "TODO", "HIGH", "2026-03-10", "2026-03-07"],
+    ["Mail draft", "TODO", "LOW", null, "2026-03-08"],
+  ];
+  const matrixAccount = await account("Matrix");
+  const matrixDiscovery = (query) => discovery(query, matrixAccount.cookie);
+  await root.query("SET time_zone = '+00:00'");
+  for (const [title, status, priority, start, due] of fixture) {
+    await root.query(
+      "INSERT INTO daily_task_api.tasks (account_id,modified_by_account_id,title,status,priority,start_date,due_date,content,completed_at) VALUES (?,?,?,?,?,?,?,?,?)",
+      [
+        matrixAccount.id,
+        matrixAccount.id,
+        title,
+        status,
+        priority,
+        start,
+        due,
+        JSON.stringify(content),
+        status === "DONE" ? "2026-03-08 06:00:00.000" : null,
+      ],
+    );
+  }
+  const ny = await matrixDiscovery("");
+  assert.equal(ny.status, 200);
+  assert.deepEqual(ny.body.counts, {
+    Today: 2,
+    Upcoming: 4,
+    "To Do": 7,
+    Completed: 1,
+    Overdue: 2,
+  });
+  assert.equal(ny.body.total, 8);
+  assert.equal(ny.body.tasks.length, 8);
+  assert.deepEqual(Object.keys(ny.body.tasks[0]), Object.keys(created.body));
+  const tokyo = await api("/api/tasks?localDay=2026-03-09", {
+    cookie: matrixAccount.cookie,
+  });
+  assert.deepEqual(tokyo.body.counts, {
+    Today: 1,
+    Upcoming: 3,
+    "To Do": 7,
+    Completed: 1,
+    Overdue: 3,
+  });
+  for (const [view, expected] of [
+    ["Today", ["Plan launch", "Mail draft"]],
+    ["Upcoming", ["Plan launch", "Plan travel", "Call team", "Anomalous row"]],
+    ["Overdue", ["File taxes", "Anomalous row"]],
+    ["Completed", ["File archive"]],
+  ]) {
+    const result = await matrixDiscovery(`&view=${encodeURIComponent(view)}`);
+    assert.equal(result.body.total, expected.length);
+    assert.deepEqual(
+      result.body.tasks.map((task) => task.title).sort(),
+      expected.sort(),
+    );
+  }
+  assert.deepEqual((await matrixDiscovery("&search=%25")).body.tasks, []);
+  assert.equal(
+    (await matrixDiscovery("&search=plan&priority=HIGH")).body.total,
+    1,
+  );
+  assert.equal(
+    (await matrixDiscovery("&search=FILE&view=Completed")).body.tasks[0].title,
+    "File archive",
+  );
+  assert.equal(
+    (await matrixDiscovery("&dateField=dueDate&from=2026-03-10")).body.total,
+    1,
+  );
+  assert.equal(
+    (await matrixDiscovery("&dateField=dueDate&to=2026-03-07")).body.total,
+    3,
+  );
+  assert.equal(
+    (await matrixDiscovery("&dateField=dueDate&from=2026-03-08&to=2026-03-08"))
+      .body.total,
+    1,
+  );
+  assert.equal(
+    (
+      await matrixDiscovery(
+        "&dateField=completedAt&from=2026-03-08&to=2026-03-08&fromInstant=2026-03-08T05%3A00%3A00.000Z&toExclusive=2026-03-09T04%3A00%3A00.000Z",
+      )
+    ).body.total,
+    1,
+  );
+  await root.query(
+    "INSERT INTO daily_task_api.tasks (account_id,modified_by_account_id,title,status,priority,content) VALUES (?, ?, '100%_ literal', 'TODO', 'LOW', ?)",
+    [matrixAccount.id, matrixAccount.id, JSON.stringify(content)],
+  );
+  assert.equal((await matrixDiscovery("&search=%25%5F")).body.total, 1);
+  assert.equal((await matrixDiscovery("&search=%5F%25")).body.total, 0);
+  const bobDiscovery = await discovery("&view=Today&accountId=1", bob.cookie);
+  assert.deepEqual(bobDiscovery.body, {
+    error: "validation_error",
+    field: "accountId",
+  });
+  assert.equal(bobDiscovery.status, 400);
+  assert.equal((await discovery("", bob.cookie)).body.total, 1);
+  assert.equal((await api("/api/tasks?accountId=1")).status, 401);
+  const invalidQueries = [
+    ["&view=Tomorrow", "view"],
+    ["&view=", "view"],
+    ["&localDay=2026-03-09", "localDay"],
+    ["&from=2026-02-30", "from"],
+    ["&localDay=2026-02-30", "localDay"],
+    ["&from=2026-03-10&to=2026-03-08", "to"],
+    ["&priority=URGENT", "priority"],
+    ["&dateField=bad", "dateField"],
+    ["&dateField=", "dateField"],
+    ["&sort=bad", "sort"],
+    ["&sort=", "sort"],
+    ["&order=bad", "order"],
+    ["&order=", "order"],
+    ["&page=0", "page"],
+    ["&page=-1", "page"],
+    ["&page=1.5", "page"],
+    ["&page=9007199254740992", "page"],
+    ["&pageSize=11", "pageSize"],
+    ["&unknown=x", "unknown"],
+    ["&search=x&search=y", "search"],
+    ["&search=" + "x".repeat(256), "search"],
+    ["&dateField=createdAt&from=2026-03-08", "fromInstant"],
+    ["&dateField=createdAt&from=2026-03-08&fromInstant=bad", "fromInstant"],
+    [
+      "&dateField=createdAt&from=2026-03-08&fromInstant=2026-03-08T05%3A00%3A00.000Z&to=2026-03-08",
+      "toExclusive",
+    ],
+    ["&toExclusive=", "toExclusive"],
+    [
+      "&dateField=createdAt&fromInstant=2026-03-08T05%3A00%3A00.000Z",
+      "fromInstant",
+    ],
+  ];
+  for (const [query, field] of invalidQueries) {
+    const result = await discovery(query);
+    assert.equal(result.status, 400, query);
+    assert.deepEqual(result.body, { error: "validation_error", field });
+  }
+  const edgeAccount = await account("Edges");
+  const edgeDiscovery = (query) => discovery(query, edgeAccount.cookie);
+  await root.query(
+    "INSERT INTO daily_task_api.tasks (account_id,modified_by_account_id,title,status,priority,content) VALUES (?, ?, 'T4 null', 'TODO', 'LOW', ?)",
+    [edgeAccount.id, edgeAccount.id, JSON.stringify(content)],
+  );
+  for (const [title, completedAt] of [
+    ["T0", "2026-03-08 04:59:59.999"],
+    ["T1", "2026-03-08 05:00:00.000"],
+    ["T2", "2026-03-09 03:59:59.999"],
+    ["T3", "2026-03-09 04:00:00.000"],
+    ["F0", "2026-11-01 03:59:59.999"],
+    ["F1", "2026-11-01 04:00:00.000"],
+    ["F2", "2026-11-02 04:59:59.999"],
+    ["F3", "2026-11-02 05:00:00.000"],
+  ]) {
+    await root.query(
+      "INSERT INTO daily_task_api.tasks (account_id,modified_by_account_id,title,status,priority,content,completed_at,created_at,updated_at) VALUES (?,? ,?,'DONE','LOW',?,?,?,?)",
+      [
+        edgeAccount.id,
+        edgeAccount.id,
+        title,
+        JSON.stringify(content),
+        completedAt,
+        completedAt,
+        completedAt,
+      ],
+    );
+  }
+  for (const field of ["completedAt", "createdAt", "modifiedAt"]) {
+    const spring = await edgeDiscovery(
+      `&dateField=${field}&from=2026-03-08&to=2026-03-08&fromInstant=2026-03-08T05%3A00%3A00.000Z&toExclusive=2026-03-09T04%3A00%3A00.000Z`,
+    );
+    assert.deepEqual(spring.body.tasks.map((task) => task.title).sort(), [
+      "T1",
+      "T2",
+    ]);
+    assert.equal(spring.body.total, 2);
+    const fall = await api(
+      `/api/tasks?localDay=2026-11-01&dateField=${field}&from=2026-11-01&to=2026-11-01&fromInstant=2026-11-01T04%3A00%3A00.000Z&toExclusive=2026-11-02T05%3A00%3A00.000Z`,
+      { cookie: edgeAccount.cookie },
+    );
+    assert.deepEqual(fall.body.tasks.map((task) => task.title).sort(), [
+      "F1",
+      "F2",
+    ]);
+    assert.equal(fall.body.total, 2);
+  }
+  const pageAccount = await account("Pages");
+  const pageDiscovery = (query) => discovery(query, pageAccount.cookie);
+  for (let index = 1; index <= 53; index++) {
+    await root.query(
+      "INSERT INTO daily_task_api.tasks (account_id,modified_by_account_id,title,status,priority,content,updated_at) VALUES (?, ?, ?, 'TODO', 'LOW', ?, '2026-03-08 12:00:00.000')",
+      [
+        pageAccount.id,
+        pageAccount.id,
+        `Row ${String(index).padStart(2, "0")}`,
+        JSON.stringify(content),
+      ],
+    );
+  }
+  for (const [query, page, length] of [
+    ["&page=1", 1, 10],
+    ["&page=6", 6, 3],
+    ["&page=99", 6, 3],
+    ["&pageSize=25&page=3", 3, 3],
+    ["&pageSize=50&page=2", 2, 3],
+  ]) {
+    const result = await pageDiscovery(query);
+    assert.equal(result.body.total, 53);
+    assert.equal(result.body.page, page);
+    assert.equal(result.body.tasks.length, length);
+  }
+  assert.deepEqual(
+    (await pageDiscovery("&page=99")).body.tasks.map((task) => task.title),
+    ["Row 03", "Row 02", "Row 01"],
+  );
+  assert.equal((await pageDiscovery("&search=Row%2001&page=99")).body.page, 1);
+  const sortAccount = await account("Sorts");
+  const sortDiscovery = (query) => discovery(query, sortAccount.cookie);
+  for (const [title, priority, start] of [
+    ["Alpha", "LOW", "2026-03-08"],
+    ["Alpha", "LOW", "2026-03-08"],
+    ["Beta", "MEDIUM", null],
+    ["Gamma", "HIGH", "2026-03-09"],
+  ]) {
+    await root.query(
+      "INSERT INTO daily_task_api.tasks (account_id,modified_by_account_id,title,status,priority,start_date,content) VALUES (?, ?, ?, 'TODO', ?, ?, ?)",
+      [
+        sortAccount.id,
+        sortAccount.id,
+        title,
+        priority,
+        start,
+        JSON.stringify(content),
+      ],
+    );
+  }
+  for (const sort of ["startDate", "priority", "title"]) {
+    const asc = (await sortDiscovery(`&sort=${sort}&order=asc`)).body.tasks;
+    const desc = (await sortDiscovery(`&sort=${sort}&order=desc`)).body.tasks;
+    assert.ok(BigInt(asc[0].id) > BigInt(asc[1].id));
+    if (sort === "startDate") {
+      assert.equal(asc[3].startDate, null);
+      assert.equal(desc[3].startDate, null);
+      assert.equal(desc[0].title, "Gamma");
+    } else {
+      assert.equal(asc[0].title, "Alpha");
+      assert.equal(desc[0].title, "Gamma");
+    }
+  }
+  let insertedDuringSnapshot = false;
+  const snapshotPool = new Proxy(pool, {
+    get(target, property) {
+      if (property === "getConnection") {
+        return async () => {
+          const connection = await target.getConnection();
+          return new Proxy(connection, {
+            get(inner, key) {
+              if (key === "execute") {
+                return async (...args) => {
+                  const result = await inner.execute(...args);
+                  if (
+                    !insertedDuringSnapshot &&
+                    String(args[0]).includes("AS Overdue")
+                  ) {
+                    insertedDuringSnapshot = true;
+                    await root.query(
+                      "INSERT INTO daily_task_api.tasks (account_id,modified_by_account_id,title,status,priority,content) VALUES (?, ?, 'Concurrent row', 'TODO', 'LOW', ?)",
+                      [pageAccount.id, pageAccount.id, JSON.stringify(content)],
+                    );
+                  }
+                  return result;
+                };
+              }
+              const value = Reflect.get(inner, key, inner);
+              return typeof value === "function" ? value.bind(inner) : value;
+            },
+          });
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const snapshotPort = await freePort();
+  const snapshotServer = createApp(snapshotPool).listen(
+    snapshotPort,
+    "127.0.0.1",
+  );
+  try {
+    const snapshotResponse = await fetch(
+      `http://127.0.0.1:${snapshotPort}/api/tasks?localDay=2026-03-08&pageSize=50&page=2`,
+      {
+        headers: { cookie: pageAccount.cookie },
+      },
+    );
+    assert.equal(snapshotResponse.status, 200);
+    const snapshot = await snapshotResponse.json();
+    assert.equal(insertedDuringSnapshot, true);
+    assert.equal(snapshot.total, 53);
+    assert.equal(snapshot.counts["To Do"], 53);
+    assert.equal(snapshot.tasks.length, 3);
+  } finally {
+    await new Promise((resolve) => snapshotServer.close(resolve));
+  }
+  assert.equal((await pageDiscovery("")).body.total, 54);
+  const beforeReadFault = (await matrixDiscovery("&view=Today")).body.total;
+  await root.query(
+    "RENAME TABLE daily_task_api.tasks TO daily_task_api.tasks_fault",
+  );
+  try {
+    assert.deepEqual(await matrixDiscovery("&view=Today"), {
+      status: 503,
+      body: { error: "service_unavailable" },
+      cookie: null,
+    });
+  } finally {
+    await root.query(
+      "RENAME TABLE daily_task_api.tasks_fault TO daily_task_api.tasks",
+    );
+  }
+  assert.equal(
+    (await matrixDiscovery("&view=Today")).body.total,
+    beforeReadFault,
+  );
   await root.query(
     "CREATE TRIGGER daily_task_api.fail_task_insert BEFORE INSERT ON daily_task_api.tasks FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test failure'",
   );
@@ -559,6 +922,9 @@ try {
   assert.equal(
     (await api("/api/tasks", { cookie: bob.cookie })).body.tasks.length,
     1,
+  );
+  console.log(
+    "Discovery API: two-device views/counts, two-account isolation, literal search, date/DST bounds, invalid criteria, 53-row paging, sort/null/tie, concurrent snapshot, empty/first-use and read fault passed",
   );
   console.log(
     "Task API: empty, CRUD/Delta, PUT/PATCH transition matrix, two-account isolation, invalid matrix, 404, CSRF, faulted writes passed",
