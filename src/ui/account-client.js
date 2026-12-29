@@ -1,5 +1,6 @@
 /* global document */
 import { createDailyUI } from "./daily.js";
+import { createTaskWorkspace } from "./task-client.js";
 
 const messages = {
   validation_error: "Periksa kembali data yang diisi.",
@@ -13,6 +14,7 @@ const unavailable = messages.service_unavailable;
 let pending = false;
 let generation = 0;
 let ui;
+let tasks;
 
 async function request(path, options = {}) {
   const response = await fetch(path, {
@@ -41,14 +43,19 @@ async function profile() {
         error: null,
         date: new Date(),
       });
+      tasks.setProfile(result.body);
     } else if (result.status === 401) {
+      tasks.reset();
       ui.setState({ view: "welcome", profile: null, error: null });
     } else {
+      tasks.reset();
       ui.setState({ view: "welcome", profile: null, error: unavailable });
     }
   } catch {
-    if (current === generation)
+    if (current === generation) {
+      tasks.reset();
       ui.setState({ view: "welcome", profile: null, error: unavailable });
+    }
   }
 }
 
@@ -74,6 +81,7 @@ async function submit(path, body, onSuccess) {
 ui = createDailyUI(document.querySelector("#app"), {
   onSelectView: () => {
     generation++;
+    tasks?.reset();
   },
   onSubmitRegister: (body) =>
     submit("/api/accounts", { ...body, confirmation: body.password }, () => {
@@ -94,6 +102,7 @@ ui = createDailyUI(document.querySelector("#app"), {
       });
       if (current !== generation) return;
       if (result.ok || result.status === 401) {
+        tasks.reset();
         ui.setState({ view: "welcome", profile: null, error: null });
       } else {
         ui.setState({ error: errorMessage(result) });
@@ -103,6 +112,16 @@ ui = createDailyUI(document.querySelector("#app"), {
     } finally {
       pending = false;
     }
+  },
+});
+tasks = createTaskWorkspace(document.querySelector("#app"), {
+  onSessionLost: () => {
+    generation++;
+    ui.setState({
+      view: "welcome",
+      profile: null,
+      error: "Sesi berakhir. Silakan masuk kembali.",
+    });
   },
 });
 

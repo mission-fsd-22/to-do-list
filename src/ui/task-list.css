@@ -1,0 +1,117 @@
+#workspace {
+  margin-top: 26px;
+}
+#taskError:empty {
+  display: none;
+}
+.table-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.task-table {
+  width: 100%;
+  min-width: 650px;
+  border-collapse: collapse;
+  text-align: left;
+}
+.task-table th,
+.task-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+.task-table th {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.task-table .detail td {
+  padding: 0 20px 12px 48px;
+}
+.task-row-name,
+.table-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tasktitle {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 650;
+  text-align: left;
+}
+.done-title {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.tag {
+  display: inline-block;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.tag.HIGH {
+  color: #8c3e39;
+  background: #f8e8e3;
+}
+.tag.MEDIUM {
+  color: #8b6d25;
+  background: #f7efda;
+}
+.tag.LOW {
+  color: #3d6a50;
+  background: #e6f0e7;
+}
+.table-actions button {
+  padding: 5px 8px;
+}
+.preview-wrap {
+  background: var(--bg);
+  border-radius: 7px;
+  padding: 10px 14px;
+}
+.preview-wrap .ql-container {
+  border: 0 !important;
+  font: inherit;
+}
+.preview-wrap .ql-editor {
+  padding: 0;
+  min-height: 0;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.preview-wrap.clipped .ql-editor {
+  max-height: 4.8em;
+  overflow: hidden;
+}
+.preview-wrap .ql-editor li[data-list] > .ql-ui {
+  cursor: pointer;
+  display: inline-block;
+  width: 1.2em;
+  height: 1.2em;
+}
+.task-delete-dialog {
+  width: min(400px, 92vw);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 22px;
+}
+.task-delete-dialog::backdrop {
+  background: #161b1766;
+}
+.task-delete-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+@media (max-width: 700px) {
+  #new {
+    margin-top: 8px;
+  }
+}

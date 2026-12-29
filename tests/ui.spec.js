@@ -1,4 +1,4 @@
-/* global window, localStorage, document */
+/* global window, localStorage, document, db, enterAccount */
 import { test, expect } from "@playwright/test";
 import { createApp } from "../src/app.js";
 import { mkdir } from "node:fs/promises";
@@ -57,6 +57,56 @@ async function setVisualState(page, state) {
     createDailyUI(document.querySelector("#app")).setState(next);
   }, state);
 }
+
+test("source list reference at desktop and mobile widths", async ({
+  browser,
+}) => {
+  for (const viewport of [
+    { name: "desktop", width: 1280, height: 900 },
+    { name: "mobile", width: 390, height: 844 },
+  ]) {
+    const page = await browser.newPage({ viewport });
+    try {
+      await page.goto(`file:///${source.replaceAll("\\", "/")}`, {
+        waitUntil: "domcontentloaded",
+      });
+      await page.evaluate(() => enterAccount(db.users[0]));
+      await expect(page.locator("#tasks")).toContainText(
+        "No tasks match the current filters.",
+      );
+      await capture(page, `source-task-${viewport.name}-empty`);
+      await page.evaluate((name) => {
+        db.tasks.push({
+          id: "source-reference-task",
+          userId: db.users[0].id,
+          title: `Plan ${name}`,
+          priority: "HIGH",
+          status: "TODO",
+          startDate: "2026-12-29",
+          dueDate: "2027-01-02",
+          createdAt: "2026-12-29T09:00:00.000Z",
+          modifiedAt: "2026-12-29T09:00:00.000Z",
+          modifiedBy: db.users[0].id,
+          content: {
+            format: "quill-delta",
+            version: 1,
+            data: { ops: [{ insert: "Review notes\n" }] },
+          },
+        });
+        enterAccount(db.users[0]);
+      }, viewport.name);
+      await expect(page.locator(".tasktitle")).toBeVisible();
+      await capture(page, `source-task-${viewport.name}-filled`);
+      await page.evaluate(() => {
+        db.tasks[0].status = "DONE";
+        enterAccount(db.users[0]);
+      });
+      await capture(page, `source-task-${viewport.name}-done`);
+    } finally {
+      await page.close();
+    }
+  }
+});
 
 test("profile and auth errors render as text", async ({ page }) => {
   await page.goto(base);
@@ -163,7 +213,7 @@ for (const viewport of [
       await expect(page.locator("#tasks")).toHaveText(
         "No tasks match the current filters.",
       );
-      await expect(page.getByText("New task")).toHaveCount(0);
+      await expect(page.locator("#new")).toBeVisible();
       await expect(page.getByText("Settings")).toHaveCount(0);
       await capture(page, `current-${viewport.name}-workspace`);
       if (viewport.name === "mobile") {

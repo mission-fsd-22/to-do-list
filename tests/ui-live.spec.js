@@ -1,4 +1,4 @@
-/* global localStorage */
+/* global localStorage, window */
 import { test, expect } from "@playwright/test";
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -237,7 +237,7 @@ for (const viewport of [
         "No tasks match the current filters.",
       );
       await expect(page.getByText("Settings")).toHaveCount(0);
-      await expect(page.getByText("New task")).toHaveCount(0);
+      await expect(page.locator("#new")).toBeVisible();
       await expect(page.locator("#date")).toHaveText(
         await page.evaluate(() =>
           new Date().toLocaleDateString(undefined, {
@@ -266,6 +266,271 @@ for (const viewport of [
     }
   });
 }
+
+test("task list, editor, persistence and account isolation in Chromium", async ({
+  browser,
+}) => {
+  for (const viewport of [
+    { name: "desktop", width: 1280, height: 900 },
+    { name: "mobile", width: 390, height: 844 },
+  ]) {
+    const owner = await browser.newContext({ viewport });
+    const other = await browser.newContext({ viewport });
+    const page = await owner.newPage();
+    const second = await other.newPage();
+    const email = `task-${viewport.name}@example.test`;
+    try {
+      await register(page, "Task Owner", email, "Designer");
+      await login(page, email);
+      await expect(page.locator("#tasks")).toHaveText(
+        "No tasks match the current filters.",
+      );
+      await capture(page, `task-${viewport.name}-empty`);
+      await page.locator("#new").click();
+      await expect(page.locator("#task-editor-dialog")).toHaveCount(0);
+      await expect(page.locator(".task-editor-dialog")).toBeVisible();
+      await page.locator("#task-editor-title").fill(`Plan ${viewport.name}`);
+      await page.locator("#task-editor-priority").selectOption("HIGH");
+      await page.locator("#task-editor-due").fill("2027-01-02");
+      await page
+        .locator("#task-editor-content .ql-editor")
+        .fill("Review notes");
+      await page
+        .getByRole("button", { name: "Checklist", exact: true })
+        .click();
+      await page.getByRole("button", { name: "Divider" }).click();
+      await page.locator(".task-editor-dialog button[type=submit]").click();
+      await expect(page.locator(".task-editor-dialog")).toBeHidden();
+      await expect(page.locator(".tasktitle")).toHaveText(
+        `Plan ${viewport.name}`,
+      );
+      await expect(page.locator(".tag.HIGH")).toBeVisible();
+      await expect(page.locator(".preview-wrap .ql-editor")).toContainText(
+        "Review notes",
+      );
+      await expect(page.locator(".detail small")).toContainText(
+        "0/2 checklist items",
+      );
+      await page.getByRole("button", { name: "Show full details" }).click();
+      await expect(page.locator(".preview-wrap")).not.toHaveClass(/clipped/);
+      await page.locator(".preview-wrap .ql-ui").first().click();
+      await expect(page.locator(".detail small")).toContainText(
+        "1/2 checklist items",
+      );
+      await page.getByRole("button", { name: "Show less" }).click();
+      if (viewport.name === "mobile") {
+        const scroll = page.locator(".table-scroll");
+        expect(
+          await scroll.evaluate(
+            (element) => element.scrollWidth > element.clientWidth,
+          ),
+        ).toBe(true);
+      }
+      await capture(page, `task-${viewport.name}-filled`);
+      const [rows] = await root.query(
+        "SELECT t.id, t.status, t.content, a.email_normalized FROM daily_test.tasks t JOIN daily_test.accounts a ON a.id = t.account_id WHERE a.email_normalized = ?",
+        [email],
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0].status).toBe("TODO");
+      expect(
+        rows[0].content.data.ops.map((op) => op.insert).join(""),
+      ).toContain("Review notes");
+      expect(
+        rows[0].content.data.ops.some(
+          (op) => op.attributes?.list === "checked",
+        ),
+      ).toBe(true);
+      await page.reload();
+      await expect(page.locator(".tasktitle")).toHaveText(
+        `Plan ${viewport.name}`,
+      );
+      if (viewport.name === "mobile") await page.locator("#mobileMenu").click();
+      await page.locator("#logout").click();
+      await expect(page.locator("#welcome")).toBeVisible();
+      await page.locator("#goLogin").click();
+      await login(page, email);
+      await expect(page.locator(".tasktitle")).toHaveText(
+        `Plan ${viewport.name}`,
+      );
+      await page.locator(".table-actions button", { hasText: "Edit" }).click();
+      await expect(page.locator("#task-editor-title")).toHaveValue(
+        `Plan ${viewport.name}`,
+      );
+      await page.locator("#task-editor-title").fill(`Revised ${viewport.name}`);
+      await page.locator(".task-editor-dialog button[type=submit]").click();
+      await expect(page.locator(".tasktitle")).toHaveText(
+        `Revised ${viewport.name}`,
+      );
+      await page.locator(".task-row-name input[type=checkbox]").click();
+      await expect(page.locator(".done-title")).toBeVisible();
+      await capture(page, `task-${viewport.name}-done`);
+      await page.reload();
+      await expect(
+        page.locator(".task-row-name input[type=checkbox]"),
+      ).toBeChecked();
+      await page.locator(".task-row-name input[type=checkbox]").click();
+      await expect(page.locator(".done-title")).toHaveCount(0);
+      await register(
+        second,
+        "Other Owner",
+        `other-${viewport.name}@example.test`,
+        "Engineer",
+      );
+      await login(second, `other-${viewport.name}@example.test`);
+      await expect(second.locator("#tasks")).toHaveText(
+        "No tasks match the current filters.",
+      );
+      await page
+        .getByRole("button", { name: `Delete Revised ${viewport.name}` })
+        .click();
+      await expect(page.locator(".task-delete-dialog")).toBeVisible();
+      await page.locator(".task-delete-dialog button[value=cancel]").click();
+      await expect(page.locator(".tasktitle")).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: `Delete Revised ${viewport.name}` }),
+      ).toBeFocused();
+      await page
+        .getByRole("button", { name: `Delete Revised ${viewport.name}` })
+        .click();
+      await page.locator("#confirmDelete").click();
+      await expect(page.locator("#tasks")).toHaveText(
+        "No tasks match the current filters.",
+      );
+      await expect(page.locator("#new")).toBeFocused();
+      const [after] = await root.query(
+        "SELECT id FROM daily_test.tasks WHERE id = ?",
+        [rows[0].id],
+      );
+      expect(after).toHaveLength(0);
+      if (viewport.name === "mobile") {
+        await page.locator("#mobileMenu").click();
+        await expect(page.locator("#sidebar")).toHaveCSS("transform", "none");
+        await capture(page, "task-mobile-drawer");
+      }
+    } finally {
+      await owner.close();
+      await other.close();
+    }
+  }
+});
+
+test("task failures preserve draft and server-backed list", async ({
+  browser,
+}) => {
+  const page = await browser.newPage();
+  try {
+    await register(page, "Fault Owner", "fault-owner@example.test", "Designer");
+    await login(page, "fault-owner@example.test");
+    await page.locator("#new").click();
+    await page.locator("#task-editor-title").fill("Keep draft");
+    await page.locator("#task-editor-priority").selectOption("LOW");
+    await root.query(
+      "CREATE TRIGGER daily_test.fail_task_insert BEFORE INSERT ON daily_test.tasks FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test failure'",
+    );
+    await page.locator(".task-editor-dialog button[type=submit]").click();
+    await expect(page.locator(".task-editor-dialog")).toBeVisible();
+    await expect(page.locator("#task-editor-title")).toHaveValue("Keep draft");
+    await expect(page.locator("#task-editor-error")).toContainText(
+      "Layanan tugas sedang tidak tersedia",
+    );
+    await expect(page.locator("#tasks")).toHaveText(
+      "No tasks match the current filters.",
+    );
+    const [failed] = await root.query(
+      "SELECT id FROM daily_test.tasks WHERE title = 'Keep draft'",
+    );
+    expect(failed).toHaveLength(0);
+    await root.query("DROP TRIGGER daily_test.fail_task_insert");
+    await page.locator(".task-editor-dialog button[type=submit]").click();
+    await expect(page.locator(".tasktitle")).toHaveText("Keep draft");
+    await root.query(
+      "CREATE TRIGGER daily_test.fail_task_update BEFORE UPDATE ON daily_test.tasks FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test failure'",
+    );
+    await page.locator(".task-row-name input[type=checkbox]").click();
+    await expect(
+      page.locator(".task-row-name input[type=checkbox]"),
+    ).not.toBeChecked();
+    await expect(page.locator("#taskError")).toContainText(
+      "Layanan tugas sedang tidak tersedia",
+    );
+    await root.query("DROP TRIGGER daily_test.fail_task_update");
+    const [unchanged] = await root.query(
+      "SELECT status FROM daily_test.tasks WHERE title = 'Keep draft'",
+    );
+    expect(unchanged[0].status).toBe("TODO");
+    await root.query(
+      "CREATE TRIGGER daily_test.fail_task_delete BEFORE DELETE ON daily_test.tasks FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test failure'",
+    );
+    await page.getByRole("button", { name: "Delete Keep draft" }).click();
+    const failedDelete = page.waitForResponse(
+      (response) =>
+        /\/api\/tasks\/\d+$/.test(response.url()) &&
+        response.request().method() === "DELETE",
+    );
+    await page.locator("#confirmDelete").click();
+    expect((await failedDelete).status()).toBe(503);
+    await expect(page.locator("#taskError")).toContainText(
+      "Layanan tugas sedang tidak tersedia",
+    );
+    await expect(page.locator(".tasktitle")).toHaveText("Keep draft");
+    await root.query("DROP TRIGGER daily_test.fail_task_delete");
+    await root.query("DELETE FROM daily_test.tasks WHERE title = 'Keep draft'");
+    await page
+      .locator(".table-actions button", { hasText: "Edit" })
+      .dispatchEvent("click");
+    await expect(page.locator("#taskError")).toContainText(
+      "no longer available",
+    );
+    await expect(page.locator("#tasks")).toHaveText(
+      "No tasks match the current filters.",
+    );
+  } finally {
+    await page.close();
+  }
+});
+
+test("hostile task text remains text and session expiry hides task data", async ({
+  browser,
+}) => {
+  const page = await browser.newPage();
+  const hostile = '<img src=x onerror="window.__injected=1">';
+  try {
+    await register(page, "Safe Owner", "safe-owner@example.test", "Designer");
+    await login(page, "safe-owner@example.test");
+    await page.evaluate(() => {
+      window.__injected = 0;
+    });
+    await page.locator("#new").click();
+    await page.locator("#task-editor-title").fill(hostile);
+    await page.locator("#task-editor-priority").selectOption("MEDIUM");
+    await page.locator("#task-editor-content .ql-editor").fill(hostile);
+    await page.locator(".task-editor-dialog button[type=submit]").click();
+    await expect(page.locator(".tasktitle")).toHaveText(hostile);
+    await expect(page.locator(".preview-wrap")).toContainText(hostile);
+    await expect(page.locator("#tasks img")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__injected)).toBe(0);
+    const [stored] = await root.query(
+      "SELECT content FROM daily_test.tasks WHERE title = ?",
+      [hostile],
+    );
+    expect(stored).toHaveLength(1);
+    expect(stored[0].content.data.ops[0].insert).toContain(hostile);
+    await root.query(
+      "UPDATE daily_test.sessions SET expires_at = DATE_SUB(CURRENT_TIMESTAMP(3), INTERVAL 1 SECOND) WHERE account_id = (SELECT id FROM daily_test.accounts WHERE email_normalized = 'safe-owner@example.test')",
+    );
+    await page.locator(".task-row-name input[type=checkbox]").click();
+    await expect(page.locator("#welcome")).toBeVisible();
+    await expect(page.locator("#workspace")).toBeHidden();
+    const [after] = await root.query(
+      "SELECT status FROM daily_test.tasks WHERE title = ?",
+      [hostile],
+    );
+    expect(after[0].status).toBe("TODO");
+  } finally {
+    await page.close();
+  }
+});
 
 test("duplicate, invalid and expired sessions, and database outage stay signed out", async ({
   browser,

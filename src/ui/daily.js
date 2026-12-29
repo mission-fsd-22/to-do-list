@@ -40,8 +40,8 @@ function shellMarkup() {
       <small>WORKSPACE</small><nav id="nav" aria-label="Workspace navigation" style="display:contents">
         <button class="active" aria-current="page" aria-label="My Tasks" title="My Tasks" type="button"><span class="nav-icon" aria-hidden="true">${tasksIcon}</span><span class="nav-label">My Tasks</span></button>
       </nav><div class="profile" id="profile"></div><button id="logout" type="button">Keluar</button></aside>
-    <main><header><div><small id="date"></small><h1 id="heading">My Tasks</h1><span class="muted">A little progress every day.</span></div></header>
-      <section id="workspace"><div id="tasks" class="empty">No tasks match the current filters.</div></section>
+    <main><header><div><small id="date"></small><h1 id="heading">My Tasks</h1><span class="muted">A little progress every day.</span></div><button class="primary" id="new" type="button">＋ New task</button></header>
+      <section id="workspace"><p id="taskError" class="danger" role="alert"></p><div id="tasks" class="empty">No tasks match the current filters.</div></section>
     </main>`;
 }
 

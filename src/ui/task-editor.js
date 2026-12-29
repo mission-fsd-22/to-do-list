@@ -110,7 +110,8 @@ function loadQuillScript() {
   });
 }
 
-async function loadQuill() {
+let quillLoad;
+async function loadQuillAssets() {
   if (!document.querySelector("link[data-task-editor-quill]")) {
     await new Promise((resolve, reject) => {
       const link = document.createElement("link");
@@ -128,6 +129,14 @@ async function loadQuill() {
   return loadQuillScript();
 }
 
+export function loadQuill() {
+  quillLoad ||= loadQuillAssets().catch((error) => {
+    quillLoad = null;
+    throw error;
+  });
+  return quillLoad;
+}
+
 function localDay() {
   const date = new Date();
   return [
@@ -142,7 +151,7 @@ function displayTime(value) {
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
 }
 
-/** A preparation-only editor. Its caller supplies a verified profile and owns saving. */
+/** The caller supplies a verified profile and owns saving. */
 export function createTaskEditor(host, { onSave, onCancel } = {}) {
   if (typeof onSave !== "function") throw new Error("onSave callback required");
   const dialog = document.createElement("dialog");

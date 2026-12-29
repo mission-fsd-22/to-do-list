@@ -48,11 +48,7 @@ async function fixture(page, options = {}) {
       document.querySelector("#app").replaceChildren();
       const shell = createDailyUI(document.querySelector("#app"));
       shell.setState({ view: "workspace", profile });
-      const button = document.createElement("button");
-      button.id = "new";
-      button.className = "primary";
-      button.textContent = "＋ New task";
-      document.querySelector("main header").append(button);
+      const button = document.querySelector("#new");
       window.editorEvents = { saved: [], cancelled: 0 };
       const editor = createTaskEditor(document.querySelector("#app"), {
         onSave: async (draft) => {
