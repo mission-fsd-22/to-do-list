@@ -1,9 +1,11 @@
 import express from "express";
+import { fileURLToPath } from "node:url";
 import { probeDb } from "./db.js";
 
 export function createApp(pool) {
   const app = express();
   app.disable("x-powered-by");
+  app.use(express.static(fileURLToPath(new URL("./ui/", import.meta.url))));
   app.get("/health", async (_request, response) => {
     try {
       if (!(await probeDb(pool))) throw new Error("Database probe failed");
