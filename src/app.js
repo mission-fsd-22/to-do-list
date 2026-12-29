@@ -2,6 +2,19 @@ import express from "express";
 import { fileURLToPath } from "node:url";
 import { probeDb } from "./db.js";
 import {
+  TaskValidationError,
+  validateTaskDraft,
+  validateTaskStatus,
+} from "./task-contract.js";
+import {
+  createTask,
+  deleteTask,
+  getTask,
+  listTasks,
+  setTaskStatus,
+  updateTask,
+} from "./task-repository.js";
+import {
   validateRegistration,
   validateLogin,
   hashPassword,
@@ -24,7 +37,7 @@ export function createApp(pool, { cookieSecure = false } = {}) {
   const app = express();
   const failedLogins = new Map();
   app.disable("x-powered-by");
-  app.use(express.json({ limit: "16kb" }));
+  app.use(express.json({ limit: "128kb" }));
   app.use(express.static(fileURLToPath(new URL("./ui/", import.meta.url))));
   app.get("/health", async (_request, response) => {
     try {
@@ -115,6 +128,80 @@ export function createApp(pool, { cookieSecure = false } = {}) {
     if (profile) response.status(200).json(profile);
   });
 
+  function taskId(request, response) {
+    const value = request.params.id;
+    if (!/^[1-9]\d*$/.test(value) || BigInt(value) > 18446744073709551615n) {
+      response.status(400).json({ error: "validation_error", field: "id" });
+      return null;
+    }
+    return value;
+  }
+
+  async function taskRequest(request, response, action) {
+    const profile = await profileForRequest(request, response);
+    if (!profile) return;
+    try {
+      await action(profile.id);
+    } catch (error) {
+      if (error instanceof TaskValidationError) {
+        response
+          .status(400)
+          .json({ error: "validation_error", field: error.field });
+      } else {
+        response.status(503).json({ error: "service_unavailable" });
+      }
+    }
+  }
+
+  app.post("/api/tasks", sameOrigin, (request, response) =>
+    taskRequest(request, response, async (accountId) => {
+      const draft = validateTaskDraft(request.body);
+      response.status(201).json(await createTask(pool, accountId, draft));
+    }),
+  );
+  app.get("/api/tasks", (request, response) =>
+    taskRequest(request, response, async (accountId) => {
+      response.status(200).json({ tasks: await listTasks(pool, accountId) });
+    }),
+  );
+  app.get("/api/tasks/:id", (request, response) =>
+    taskRequest(request, response, async (accountId) => {
+      const id = taskId(request, response);
+      if (!id) return;
+      const task = await getTask(pool, id, accountId);
+      response.status(task ? 200 : 404).json(task || { error: "not_found" });
+    }),
+  );
+  app.put("/api/tasks/:id", sameOrigin, (request, response) =>
+    taskRequest(request, response, async (accountId) => {
+      const id = taskId(request, response);
+      if (!id) return;
+      const draft = validateTaskDraft(request.body);
+      const task = await updateTask(pool, id, accountId, draft);
+      response.status(task ? 200 : 404).json(task || { error: "not_found" });
+    }),
+  );
+  app.patch("/api/tasks/:id/status", sameOrigin, (request, response) =>
+    taskRequest(request, response, async (accountId) => {
+      const id = taskId(request, response);
+      if (!id) return;
+      const status = validateTaskStatus(request.body);
+      const task = await setTaskStatus(pool, id, accountId, status);
+      response.status(task ? 200 : 404).json(task || { error: "not_found" });
+    }),
+  );
+  app.delete("/api/tasks/:id", sameOrigin, (request, response) =>
+    taskRequest(request, response, async (accountId) => {
+      const id = taskId(request, response);
+      if (!id) return;
+      if (!(await deleteTask(pool, id, accountId))) {
+        response.status(404).json({ error: "not_found" });
+        return;
+      }
+      response.status(204).end();
+    }),
+  );
+
   app.delete("/api/sessions/current", sameOrigin, async (request, response) => {
     const profile = await profileForRequest(request, response);
     if (!profile) return;
@@ -132,9 +219,12 @@ export function createApp(pool, { cookieSecure = false } = {}) {
   app.use((_request, response) =>
     response.status(404).json({ error: "not_found" }),
   );
-  app.use((_error, _request, response, _next) => {
+  app.use((error, _request, response, _next) => {
     void _next;
-    response.status(400).json({ error: "invalid_json" });
+    response.status(400).json({
+      error:
+        error.type === "entity.too.large" ? "validation_error" : "invalid_json",
+    });
   });
   return app;
 }

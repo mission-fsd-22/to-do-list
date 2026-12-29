@@ -9,6 +9,7 @@ export function createDb(config) {
     namedPlaceholders: false,
     supportBigNumbers: true,
     bigNumberStrings: true,
+    timezone: "Z",
   });
 }
 

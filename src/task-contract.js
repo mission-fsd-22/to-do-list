@@ -25,6 +25,17 @@ export class TaskValidationError extends Error {
   }
 }
 
+export function validateTaskStatus(input) {
+  if (
+    !record(input) ||
+    Object.keys(input).length !== 1 ||
+    !statuses.has(input.status)
+  ) {
+    invalid("status", "invalid status");
+  }
+  return input.status;
+}
+
 function invalid(field, message) {
   throw new TaskValidationError(field, message);
 }
@@ -136,7 +147,7 @@ export function validateTaskDraft(input) {
     invalid("title", "title must contain 1 to 255 characters");
   }
   if (!priorities.has(input.priority)) invalid("priority", "invalid priority");
-  if (!statuses.has(input.status)) invalid("status", "invalid status");
+  validateTaskStatus({ status: input.status });
   const startDate = calendarDate(input.startDate, "startDate");
   const dueDate = calendarDate(input.dueDate, "dueDate");
   if (startDate && dueDate && dueDate < startDate) {
