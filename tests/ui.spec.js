@@ -53,16 +53,12 @@ test("shell changes at the 700px breakpoint", async ({ page }) => {
   await openVisualWorkspace(page);
   await expect(page.locator("#sidebar")).toBeVisible();
   await expect(page.locator("#mobileMenu")).toBeHidden();
-  expect(await page.locator("#sidebar").evaluate((node) => node.inert)).toBe(
-    false,
-  );
+  await expect(page.locator("#sidebar")).toHaveJSProperty("inert", false);
   await capture(page, "current-701-workspace");
   await page.setViewportSize({ width: 700, height: 800 });
   await expect(page.locator("#mobileMenu")).toBeVisible();
   await expect(page.locator("#sidebar")).toBeHidden();
-  expect(await page.locator("#sidebar").evaluate((node) => node.inert)).toBe(
-    true,
-  );
+  await expect(page.locator("#sidebar")).toHaveJSProperty("inert", true);
   await capture(page, "current-700-workspace");
   await page.locator("#mobileMenu").click();
   await expect(page.locator("#mobileMenu")).toHaveAttribute(
@@ -70,9 +66,8 @@ test("shell changes at the 700px breakpoint", async ({ page }) => {
     "true",
   );
   await expect(page.locator("#mobileClose")).toBeFocused();
-  expect(await page.locator("#sidebar").evaluate((node) => node.inert)).toBe(
-    false,
-  );
+  await expect(page.locator("#sidebar")).toHaveJSProperty("inert", false);
+  await expect(page.locator("#sidebar")).toHaveCSS("transform", "none");
   await capture(page, "current-700-drawer");
   await page.setViewportSize({ width: 701, height: 800 });
   await expect(page.locator("#sidebar")).toBeVisible();
@@ -81,9 +76,7 @@ test("shell changes at the 700px breakpoint", async ({ page }) => {
     "aria-expanded",
     "false",
   );
-  expect(await page.locator("#sidebar").evaluate((node) => node.inert)).toBe(
-    false,
-  );
+  await expect(page.locator("#sidebar")).toHaveJSProperty("inert", false);
 });
 
 async function setVisualState(page, state) {
