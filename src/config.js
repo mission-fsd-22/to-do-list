@@ -27,6 +27,21 @@ export function readConfig(env = process.env) {
   if (!["true", "false"].includes(cookieSecure)) {
     throw new Error("DAILY_COOKIE_SECURE must be true or false");
   }
+  const allowPublicKeyRetrieval =
+    env.DAILY_DB_ALLOW_PUBLIC_KEY_RETRIEVAL || "false";
+  if (!["true", "false"].includes(allowPublicKeyRetrieval)) {
+    throw new Error(
+      "DAILY_DB_ALLOW_PUBLIC_KEY_RETRIEVAL must be true or false",
+    );
+  }
+  if (
+    allowPublicKeyRetrieval === "true" &&
+    !["127.0.0.1", "localhost"].includes(env.DAILY_DB_HOST || "127.0.0.1")
+  ) {
+    throw new Error(
+      "DAILY_DB_ALLOW_PUBLIC_KEY_RETRIEVAL is only available for loopback MySQL hosts",
+    );
+  }
   return {
     bindHost,
     port: port(env.DAILY_PORT || "3000", "DAILY_PORT"),
@@ -37,6 +52,7 @@ export function readConfig(env = process.env) {
       database: env.DAILY_DB_NAME,
       user: env.DAILY_DB_USER,
       password: env.DAILY_DB_PASSWORD,
+      allowPublicKeyRetrieval: allowPublicKeyRetrieval === "true",
       ...(env.DAILY_DB_SSL_CA_PATH
         ? { ssl: { ca: readFileSync(env.DAILY_DB_SSL_CA_PATH) } }
         : {}),
