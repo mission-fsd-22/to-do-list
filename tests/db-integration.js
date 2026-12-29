@@ -171,6 +171,12 @@ try {
   if (response?.status !== 200 || (await response.json()).status !== "ready")
     throw new Error("Ready health failed");
   console.log("Health with MySQL: 200 ready");
+  const [afterHealth] = await root.query(
+    "SELECT (SELECT COUNT(*) FROM daily_test.accounts) AS accounts, (SELECT COUNT(*) FROM daily_test.sessions) AS sessions",
+  );
+  if (afterHealth[0].accounts !== 0 || afterHealth[0].sessions !== 0)
+    throw new Error("Health created account or session data");
+  console.log("After health: accounts=0 sessions=0");
   response = await fetch(`http://127.0.0.1:${env.DAILY_PORT}/missing`);
   if (response.status !== 404 || (await response.json()).error !== "not_found")
     throw new Error("Safe HTTP error failed");
