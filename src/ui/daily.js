@@ -23,8 +23,8 @@ function authMarkup() {
       <label>Nama<input id="regName" autocomplete="name" required></label>
       <label>Email<input id="regEmail" type="email" autocomplete="email" required></label>
       <label>Jabatan<input id="regJob" autocomplete="organization-title" required></label>
-      <label>Password<input id="regPassword" type="password" autocomplete="new-password" minlength="8" required></label>
-      <label>Konfirmasi password<input id="regConfirm" type="password" autocomplete="new-password" minlength="8" required></label>
+      <label>Password<input id="regPassword" type="password" autocomplete="new-password" minlength="12" required></label>
+      <label>Konfirmasi password<input id="regConfirm" type="password" autocomplete="new-password" minlength="12" required></label>
       <button class="primary">Daftar</button><button type="button" class="auth-link" id="registerLogin">Sudah punya akun? Masuk</button>
       <button type="button" class="auth-link" id="registerBack">Kembali</button></form>
     <p id="authError" class="danger" role="alert"></p>
@@ -46,9 +46,8 @@ function shellMarkup() {
 }
 
 /**
- * Preparation-only UI state for DAILY-M1-02. A caller may supply an authenticated
- * visual profile; this module neither establishes identity nor persists it.
- * DAILY-M1-04 will bind these actions to account/session API responses.
+ * Shared visual contract for the account views and empty workspace.
+ * The caller owns session state and supplies only a server-verified profile.
  */
 export function createDailyUI(root, actions = {}) {
   root.innerHTML = authMarkup() + shellMarkup();
@@ -145,7 +144,7 @@ export function createDailyUI(root, actions = {}) {
     const confirm = get("regConfirm").value;
     let error = "";
     if (!name || !jobTitle) error = "Nama dan jabatan wajib diisi.";
-    else if (password.length < 8) error = "Password minimal 8 karakter.";
+    else if (password.length < 12) error = "Password minimal 12 karakter.";
     else if (password !== confirm) error = "Konfirmasi password tidak cocok.";
     if (error) return setState({ error });
     setState({ error: null });
@@ -195,5 +194,3 @@ export function createDailyUI(root, actions = {}) {
   render();
   return { setState, selectView, openDrawer, closeDrawer };
 }
-
-export const dailyUI = createDailyUI(document.querySelector("#app"));

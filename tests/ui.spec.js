@@ -1,4 +1,4 @@
-/* global window, localStorage */
+/* global window, localStorage, document */
 import { test, expect } from "@playwright/test";
 import { createApp } from "../src/app.js";
 import { mkdir } from "node:fs/promises";
@@ -53,8 +53,8 @@ test("shell changes at the 700px breakpoint", async ({ page }) => {
 
 async function setVisualState(page, state) {
   await page.evaluate(async (next) => {
-    const { dailyUI } = await import("/daily.js");
-    dailyUI.setState(next);
+    const { createDailyUI } = await import("/daily.js");
+    createDailyUI(document.querySelector("#app")).setState(next);
   }, state);
 }
 
@@ -103,15 +103,15 @@ for (const viewport of [
       await page.getByLabel("Nama").fill("Aditya");
       await page.locator("#regEmail").fill("aditya@example.test");
       await page.getByLabel("Jabatan").fill("Personal workspace");
-      await page.locator("#regPassword").fill("abcdefgh");
-      await page.getByLabel("Konfirmasi password").fill("different");
+      await page.locator("#regPassword").fill("abcdefgh1234");
+      await page.getByLabel("Konfirmasi password").fill("different1234");
       await page.locator("#registerForm button.primary").click();
       await expect(page.getByRole("alert")).toHaveText(
         "Konfirmasi password tidak cocok.",
       );
       await capture(page, `current-${viewport.name}-error`);
       await expect(page.locator("#workspace")).toBeHidden();
-      await page.locator("#regConfirm").fill("abcdefgh");
+      await page.locator("#regConfirm").fill("abcdefgh1234");
       await page.locator("#registerForm button.primary").click();
       await expect(page.locator("#registerForm")).toBeVisible();
       expect(await page.evaluate(() => localStorage.length)).toBe(0);
@@ -136,8 +136,8 @@ for (const viewport of [
         await sourcePage.locator("#regName").fill("Aditya");
         await sourcePage.locator("#regEmail").fill("aditya@example.test");
         await sourcePage.locator("#regJob").fill("Personal workspace");
-        await sourcePage.locator("#regPassword").fill("abcdefgh");
-        await sourcePage.locator("#regConfirm").fill("different");
+        await sourcePage.locator("#regPassword").fill("abcdefgh1234");
+        await sourcePage.locator("#regConfirm").fill("different1234");
         await capture(sourcePage, `source-${viewport.name}-error`);
       } finally {
         await sourcePage.close();

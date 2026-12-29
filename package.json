@@ -4,7 +4,9 @@
   "type": "module",
   "scripts": {
     "start": "node src/server.js",
+    "start:local": "node --env-file=.env src/server.js",
     "migrate": "node src/migrate.js",
+    "migrate:local": "node --env-file=.env src/migrate.js",
     "lint": "eslint src tests playwright.config.js eslint.config.js",
     "format": "prettier --write src tests playwright.config.js eslint.config.js",
     "format:check": "prettier --check src tests playwright.config.js eslint.config.js",
