@@ -5,9 +5,13 @@ import { createApp } from "./app.js";
 try {
   const config = readConfig();
   const pool = createDb(config);
-  const server = createApp(pool).listen(config.port, config.bindHost, () => {
-    console.log(`Daily listening on ${config.bindHost}:${config.port}`);
-  });
+  const server = createApp(pool, config).listen(
+    config.port,
+    config.bindHost,
+    () => {
+      console.log(`Daily listening on ${config.bindHost}:${config.port}`);
+    },
+  );
   server.on("error", (error) => {
     console.error(`Server failed: ${error.code || "unknown error"}`);
     process.exitCode = 1;
