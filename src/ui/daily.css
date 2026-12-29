@@ -15,6 +15,7 @@ body {
   --text: #30332e;
   --muted: #6c7067;
   --accent: #496b59;
+  --scrim: #161b1766;
   --sidebar-width: 230px;
 }
 body.sidebar-collapsed {
@@ -279,7 +280,7 @@ body.sidebar-collapsed #sidebarToggle svg {
     display: block;
     position: fixed;
     inset: 0;
-    background: #161b1766;
+    background: var(--scrim);
     z-index: 39;
     border: 0;
     border-radius: 0;

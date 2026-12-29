@@ -79,6 +79,131 @@ test("shell changes at the 700px breakpoint", async ({ page }) => {
   await expect(page.locator("#sidebar")).toHaveJSProperty("inert", false);
 });
 
+for (const viewport of [
+  { name: "desktop", width: 1280, height: 900 },
+  { name: "mobile", width: 390, height: 844 },
+]) {
+  test(`shared overlay scrim ${viewport.name}`, async ({ page, browser }) => {
+    await page.setViewportSize({
+      width: viewport.width,
+      height: viewport.height,
+    });
+    const task = {
+      id: "8",
+      title: "Plan launch",
+      priority: "HIGH",
+      status: "TODO",
+      startDate: "2026-12-29",
+      dueDate: "2027-01-02",
+      createdAt: "2026-12-29T08:00:00.000Z",
+      updatedAt: "2026-12-29T09:00:00.000Z",
+      modifiedBy: "Aditya",
+      content: {
+        format: "quill-delta",
+        version: 1,
+        data: { ops: [{ insert: "Review notes\n" }] },
+      },
+    };
+    await page.route("**/api/profile", (route) =>
+      route.fulfill({ json: profile }),
+    );
+    await page.route("**/api/tasks", (route) =>
+      route.fulfill({ json: { tasks: [task] } }),
+    );
+    await page.goto(base);
+    await expect(page.locator(".tasktitle")).toHaveText(task.title);
+    await capture(page, `scrim-current-${viewport.name}-filled`);
+    expect(
+      await page
+        .locator("body")
+        .evaluate((node) =>
+          window.getComputedStyle(node).getPropertyValue("--scrim").trim(),
+        ),
+    ).toBe("#161b1766");
+    if (viewport.name === "mobile") {
+      await page.locator("#mobileMenu").click();
+      await expect(page.locator("#mobileClose")).toBeFocused();
+      await expect(page.locator("main")).toHaveJSProperty("inert", true);
+      await expect(page.locator("#drawerBackdrop")).toHaveCSS(
+        "background-color",
+        "rgba(22, 27, 23, 0.4)",
+      );
+      await capture(page, "scrim-current-mobile-drawer");
+      await page.keyboard.press("Escape");
+      await expect(page.locator("#mobileMenu")).toBeFocused();
+      await expect(page.locator("main")).toHaveJSProperty("inert", false);
+    }
+    await page.locator("#new").click();
+    await expect(page.locator("#task-editor-title")).toBeFocused();
+    expect(
+      await page
+        .locator(".task-editor-dialog")
+        .evaluate(
+          (node) => window.getComputedStyle(node, "::backdrop").backgroundColor,
+        ),
+    ).toBe("rgba(22, 27, 23, 0.4)");
+    await capture(page, `scrim-current-${viewport.name}-editor`);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#new")).toBeFocused();
+    await page.getByRole("button", { name: `Delete ${task.title}` }).click();
+    await expect(page.locator(".task-delete-dialog")).toBeVisible();
+    expect(
+      await page
+        .locator(".task-delete-dialog")
+        .evaluate(
+          (node) => window.getComputedStyle(node, "::backdrop").backgroundColor,
+        ),
+    ).toBe("rgba(22, 27, 23, 0.4)");
+    await capture(page, `scrim-current-${viewport.name}-delete`);
+    await page.locator(".task-delete-dialog button[value=cancel]").click();
+    await expect(
+      page.getByRole("button", { name: `Delete ${task.title}` }),
+    ).toBeFocused();
+    const sourcePage = await browser.newPage({
+      viewport: { width: viewport.width, height: viewport.height },
+    });
+    try {
+      await sourcePage.goto(`file:///${source.replaceAll("\\", "/")}`, {
+        waitUntil: "domcontentloaded",
+      });
+      await sourcePage.evaluate((sample) => {
+        window.__scrimTask = {
+          ...sample,
+          userId: window.eval("db.users[0].id"),
+          modifiedAt: sample.updatedAt,
+          modifiedBy: window.eval("db.users[0].id"),
+        };
+        window.eval(
+          "db.tasks.push(window.__scrimTask);enterAccount(db.users[0])",
+        );
+      }, task);
+      await expect(sourcePage.locator(".tasktitle")).toHaveText(task.title);
+      await capture(sourcePage, `scrim-source-${viewport.name}-filled`);
+      if (viewport.name === "mobile") {
+        await sourcePage.locator("#mobileMenu").click();
+        await capture(sourcePage, "scrim-source-mobile-drawer");
+        await sourcePage.keyboard.press("Escape");
+      }
+      await sourcePage.evaluate(() => window.eval("open()"));
+      expect(
+        await sourcePage
+          .locator("#modal")
+          .evaluate(
+            (node) =>
+              window.getComputedStyle(node, "::backdrop").backgroundColor,
+          ),
+      ).toBe("rgba(22, 27, 23, 0.4)");
+      await capture(sourcePage, `scrim-source-${viewport.name}-editor`);
+      await sourcePage.locator("#cancel").click();
+      sourcePage.once("dialog", (dialog) => dialog.dismiss());
+      await sourcePage.locator(".table-actions button").last().click();
+      await expect(sourcePage.locator(".tasktitle")).toHaveText(task.title);
+    } finally {
+      await sourcePage.close();
+    }
+  });
+}
+
 async function setVisualState(page, state) {
   await page.evaluate(async (next) => {
     const { createDailyUI } = await import("/daily.js");

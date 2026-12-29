@@ -106,7 +106,7 @@
   padding: 22px;
 }
 .task-delete-dialog::backdrop {
-  background: #161b1766;
+  background: var(--scrim);
 }
 .task-delete-actions {
   display: flex;

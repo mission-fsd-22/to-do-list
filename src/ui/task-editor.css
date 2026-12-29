@@ -9,7 +9,7 @@
   padding: 28px;
 }
 .task-editor-dialog::backdrop {
-  background: #161b1766;
+  background: var(--scrim);
 }
 .task-editor-dialog button,
 .task-editor-dialog select {
