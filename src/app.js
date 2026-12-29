@@ -38,6 +38,13 @@ export function createApp(pool, { cookieSecure = false } = {}) {
   const failedLogins = new Map();
   app.disable("x-powered-by");
   app.use(express.json({ limit: "128kb" }));
+  app.use(
+    "/vendor/quill",
+    express.static(
+      fileURLToPath(new URL("../node_modules/quill/dist/", import.meta.url)),
+      { index: false },
+    ),
+  );
   app.use(express.static(fileURLToPath(new URL("./ui/", import.meta.url))));
   app.get("/health", async (_request, response) => {
     try {
