@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node src/server.js",
+    "start": "node --env-file-if-exists=.env src/migrate.js && node --env-file-if-exists=.env src/server.js",
     "start:local": "node --env-file=.env src/server.js",
     "migrate": "node src/migrate.js",
     "migrate:local": "node --env-file=.env src/migrate.js",
