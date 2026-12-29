@@ -40,6 +40,7 @@ test.afterAll(async () => {
 });
 
 async function fixture(page, options = {}) {
+  await page.route("**/account-client.js", (route) => route.abort());
   await page.goto(base);
   await page.evaluate(
     async ({ profile, sampleTask, options }) => {
