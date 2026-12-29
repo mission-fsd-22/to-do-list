@@ -10,25 +10,27 @@ try {
       version VARCHAR(100) NOT NULL PRIMARY KEY,
       applied_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
     ) ENGINE=InnoDB`);
-    const version = "001_accounts";
-    const [existing] = await pool.execute(
-      "SELECT version FROM schema_migrations WHERE version = ?",
-      [version],
-    );
-    if (!existing.length) {
-      const sql = await readFile(
-        new URL("./migrations/001_accounts.sql", import.meta.url),
-        "utf8",
+    for (const version of ["001_accounts", "002_tasks"]) {
+      const [existing] = await pool.execute(
+        "SELECT version FROM schema_migrations WHERE version = ?",
+        [version],
       );
-      for (const statement of sql.split(";")) {
-        if (statement.trim()) await pool.query(statement);
+      if (!existing.length) {
+        const sql = await readFile(
+          new URL(`./migrations/${version}.sql`, import.meta.url),
+          "utf8",
+        );
+        for (const statement of sql.split(";")) {
+          if (statement.trim()) await pool.query(statement);
+        }
+        await pool.execute(
+          "INSERT INTO schema_migrations (version) VALUES (?)",
+          [version],
+        );
+        console.log(`Applied ${version}`);
+      } else {
+        console.log(`Already applied ${version}`);
       }
-      await pool.execute("INSERT INTO schema_migrations (version) VALUES (?)", [
-        version,
-      ]);
-      console.log(`Applied ${version}`);
-    } else {
-      console.log(`Already applied ${version}`);
     }
   } finally {
     await pool.end();

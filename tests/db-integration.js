@@ -121,15 +121,16 @@ try {
     "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'daily_test' AND TABLE_NAME = 'sessions' AND COLUMN_NAME IN ('expires_at','revoked_at','account_id')",
   );
   const [counts] = await root.query(
-    "SELECT (SELECT COUNT(*) FROM daily_test.accounts) AS accounts, (SELECT COUNT(*) FROM daily_test.sessions) AS sessions",
+    "SELECT (SELECT COUNT(*) FROM daily_test.accounts) AS accounts, (SELECT COUNT(*) FROM daily_test.sessions) AS sessions, (SELECT COUNT(*) FROM daily_test.tasks) AS tasks",
   );
   if (
-    tables.length !== 3 ||
+    tables.length !== 4 ||
     !unique.length ||
     !foreign.length ||
     columns.length !== 3 ||
     counts[0].accounts !== 0 ||
-    counts[0].sessions !== 0
+    counts[0].sessions !== 0 ||
+    counts[0].tasks !== 0
   ) {
     throw new Error("Schema or empty state did not meet contract");
   }
