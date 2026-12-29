@@ -38,8 +38,16 @@ async function openVisualWorkspace(page, visualProfile = profile) {
   await page.route("**/api/profile", (route) =>
     route.fulfill({ json: visualProfile }),
   );
-  await page.route("**/api/tasks", (route) =>
-    route.fulfill({ json: { tasks: [] } }),
+  await page.route(/\/api\/tasks\?/, (route) =>
+    route.fulfill({
+      json: {
+        tasks: [],
+        counts: { Today: 0, Upcoming: 0, "To Do": 0, Completed: 0, Overdue: 0 },
+        total: 0,
+        page: 1,
+        pageSize: 10,
+      },
+    }),
   );
   await page.goto(base);
   await expect(page.locator("#profile")).toContainText(visualProfile.name);
@@ -107,8 +115,22 @@ for (const viewport of [
     await page.route("**/api/profile", (route) =>
       route.fulfill({ json: profile }),
     );
-    await page.route("**/api/tasks", (route) =>
-      route.fulfill({ json: { tasks: [task] } }),
+    await page.route(/\/api\/tasks\?/, (route) =>
+      route.fulfill({
+        json: {
+          tasks: [task],
+          counts: {
+            Today: 0,
+            Upcoming: 0,
+            "To Do": 1,
+            Completed: 0,
+            Overdue: 0,
+          },
+          total: 1,
+          page: 1,
+          pageSize: 10,
+        },
+      }),
     );
     await page.goto(base);
     await expect(page.locator(".tasktitle")).toHaveText(task.title);

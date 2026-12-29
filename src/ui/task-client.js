@@ -1,9 +1,44 @@
-/* global document */
+/* global document, URLSearchParams */
 import { createTaskEditor } from "./task-editor.js";
 import { createTaskList } from "./task-list.js";
 import { requestJson } from "./json-transport.js";
+import { createTaskDiscoveryUI } from "./task-discovery-ui.js";
 
 const unavailable = "Layanan tugas sedang tidak tersedia. Coba lagi nanti.";
+
+function localDate(value = new Date()) {
+  return [
+    value.getFullYear(),
+    String(value.getMonth() + 1).padStart(2, "0"),
+    String(value.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+function localMidnight(value, nextDay = false) {
+  const [year, month, day] = value.split("-").map(Number);
+  return new Date(year, month - 1, day + Number(nextDay)).toISOString();
+}
+function discoveryPath(query) {
+  const params = new URLSearchParams({
+    localDay: localDate(),
+    view: query.view,
+    sort: query.sort,
+    order: query.order,
+    page: String(query.page),
+    pageSize: String(query.pageSize),
+  });
+  if (query.search) params.set("search", query.search);
+  if (query.priority) params.set("priority", query.priority);
+  if (query.from || query.to) {
+    params.set("dateField", query.dateField);
+    if (query.from) params.set("from", query.from);
+    if (query.to) params.set("to", query.to);
+    if (query.dateField.endsWith("At")) {
+      if (query.from) params.set("fromInstant", localMidnight(query.from));
+      if (query.to) params.set("toExclusive", localMidnight(query.to, true));
+    }
+  }
+  return `/api/tasks?${params}`;
+}
 
 export function createTaskWorkspace(root, { onSessionLost }) {
   const host = root.querySelector("#tasks");
@@ -15,10 +50,14 @@ export function createTaskWorkspace(root, { onSessionLost }) {
   root.append(deleteDialog);
   let profile = null;
   let generation = 0;
+  let reloadGeneration = 0;
   let editingId = null;
   let deleting = null;
   let deleteTrigger = null;
   let busy = false;
+  const discovery = createTaskDiscoveryUI(root, () => {
+    if (profile) void reload();
+  });
 
   function report(message) {
     error.textContent = message || "";
@@ -37,18 +76,21 @@ export function createTaskWorkspace(root, { onSessionLost }) {
   }
   async function reload({ keepError = false } = {}) {
     const current = generation;
+    const request = ++reloadGeneration;
     try {
-      const result = await requestJson("/api/tasks");
-      if (current !== generation) return false;
+      const result = await requestJson(discoveryPath(discovery.getQuery()));
+      if (current !== generation || request !== reloadGeneration) return false;
       if (!result.ok) {
         report(issue(result));
         return false;
       }
       list.setTasks(result.body.tasks);
+      discovery.render(result.body);
       if (!keepError) report("");
       return true;
     } catch {
-      if (current === generation) report(unavailable);
+      if (current === generation && request === reloadGeneration)
+        report(unavailable);
       return false;
     }
   }
@@ -150,6 +192,7 @@ export function createTaskWorkspace(root, { onSessionLost }) {
   });
   function reset() {
     generation++;
+    reloadGeneration++;
     profile = null;
     editingId = null;
     deleting = null;
@@ -157,12 +200,15 @@ export function createTaskWorkspace(root, { onSessionLost }) {
     editor.close();
     if (deleteDialog.open) deleteDialog.close();
     list.clear();
+    discovery.reset();
     report("");
   }
   return {
     setProfile(next) {
       generation++;
+      reloadGeneration++;
       profile = next;
+      discovery.reset();
       void reload();
     },
     reset,

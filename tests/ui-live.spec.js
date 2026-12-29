@@ -12,6 +12,7 @@ const mysqld =
   process.env.DAILY_MYSQLD_PATH ||
   "C:\\Program Files\\MySQL\\MySQL Server 8.4\\bin\\mysqld.exe";
 const evidence = process.env.DAILY_UI_EVIDENCE_DIR;
+const source = resolve("requirements/UI/daily-workspace-quill-v12.html");
 let dataDir;
 let daemon;
 let server;
@@ -42,6 +43,23 @@ async function capture(page, name) {
       path: resolve(evidence, `${name}.png`),
       fullPage: true,
     });
+}
+
+async function removeDiscoveryFixtures(emails) {
+  if (!root) return;
+  const [accounts] = await root.query(
+    "SELECT id FROM daily_test.accounts WHERE email_normalized IN (?)",
+    [emails],
+  );
+  const ids = accounts.map((account) => account.id);
+  if (!ids.length) return;
+  await root.query("DELETE FROM daily_test.tasks WHERE account_id IN (?)", [
+    ids,
+  ]);
+  await root.query("DELETE FROM daily_test.sessions WHERE account_id IN (?)", [
+    ids,
+  ]);
+  await root.query("DELETE FROM daily_test.accounts WHERE id IN (?)", [ids]);
 }
 
 async function register(page, name, email, jobTitle) {
@@ -146,6 +164,354 @@ test.afterAll(async () => {
       maxRetries: 10,
       retryDelay: 300,
     });
+});
+
+test("discovery cards, criteria, paging and account reset use the live API", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+  });
+  const page = await context.newPage();
+  const email = "discovery@example.test";
+  try {
+    await register(page, "Discovery Owner", email, "Designer");
+    await login(page, email);
+    await expect(page.locator("#stats .filter-card")).toHaveCount(5);
+    await expect(page.locator("#stats .filter-card strong")).toHaveText([
+      "0",
+      "0",
+      "0",
+      "0",
+      "0",
+    ]);
+    await expect(page.locator("#pager")).toContainText("0 tasks");
+    await expect(page.locator("#pager")).toContainText("1 / 1");
+    await expect(
+      page.getByRole("button", { name: "Previous page" }),
+    ).toBeDisabled();
+    await expect(
+      page.getByRole("button", { name: "Next page" }),
+    ).toBeDisabled();
+    await capture(page, "discovery-desktop-empty");
+    const desktopReference = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    });
+    try {
+      await desktopReference.goto(`file:///${source.replaceAll("\\", "/")}`, {
+        waitUntil: "domcontentloaded",
+      });
+      await desktopReference.evaluate(() =>
+        window.eval("enterAccount(db.users[0])"),
+      );
+      await capture(desktopReference, "discovery-source-desktop-empty");
+      await desktopReference.evaluate(() =>
+        window.eval(
+          "db.tasks.push({id:'source-one',userId:db.users[0].id,title:'Plan first',priority:'HIGH',status:'TODO',startDate:today(),dueDate:null,createdAt:now(),modifiedAt:now(),modifiedBy:db.users[0].id,content:{format:'quill-delta',version:1,data:{ops:[{insert:'\\n'}]}}});render()",
+        ),
+      );
+      await capture(desktopReference, "discovery-source-desktop-one");
+    } finally {
+      await desktopReference.close();
+    }
+    await page.locator("#new").click();
+    await page.locator("#task-editor-title").fill("Plan first");
+    await page.locator("#task-editor-priority").selectOption("HIGH");
+    await page.locator(".task-editor-dialog button[type=submit]").click();
+    await expect(page.locator(".tasktitle")).toHaveText("Plan first");
+    await expect(
+      page.locator("#stats .filter-card").nth(0).locator("strong"),
+    ).toHaveText("1");
+    await capture(page, "discovery-desktop-one");
+    const [accounts] = await root.query(
+      "SELECT id FROM daily_test.accounts WHERE email_normalized = ?",
+      [email],
+    );
+    const accountId = accounts[0].id;
+    const content = JSON.stringify({
+      format: "quill-delta",
+      version: 1,
+      data: { ops: [{ insert: "Fixture detail\n" }] },
+    });
+    const rows = Array.from({ length: 53 }, (_, index) => [
+      accountId,
+      accountId,
+      `Bulk ${String(index + 1).padStart(2, "0")}`,
+      index % 2 ? "LOW" : "HIGH",
+      "TODO",
+      content,
+    ]);
+    await root.query(
+      "INSERT INTO daily_test.tasks (account_id, modified_by_account_id, title, priority, status, content) VALUES ?",
+      [rows],
+    );
+    await page.reload();
+    await expect(page.locator(".tasktitle")).toHaveCount(10);
+    await expect(page.locator("#pager")).toContainText(
+      "Showing 1–10 of 54 tasks",
+    );
+    await expect(
+      page.getByRole("button", { name: "Previous page" }),
+    ).toBeDisabled();
+    await expect(
+      page.locator("#stats .filter-card").nth(2).locator("strong"),
+    ).toHaveText("54");
+    await page.getByRole("button", { name: "Next page" }).click();
+    await expect(page.locator("#pager")).toContainText("2 / 6");
+    await page.getByRole("button", { name: "Previous page" }).click();
+    await expect(page.locator("#pager")).toContainText("1 / 6");
+    await page.getByLabel("Tasks per page").selectOption("25");
+    await expect(page.locator(".tasktitle")).toHaveCount(25);
+    await page.getByLabel("Tasks per page").selectOption("50");
+    await expect(page.locator(".tasktitle")).toHaveCount(50);
+    await page.getByRole("button", { name: "Next page" }).click();
+    await expect(page.locator(".tasktitle")).toHaveCount(4);
+    await expect(
+      page.getByRole("button", { name: "Next page" }),
+    ).toBeDisabled();
+    await page.locator("#search").fill("Plan first");
+    await expect(page.locator("#pager")).toContainText("1 / 1");
+    await expect(page.locator(".tasktitle")).toHaveText("Plan first");
+    await capture(page, "discovery-desktop-one-filtered");
+    await page.locator("#search").fill("");
+    await page.locator("#filterToggle").click();
+    await expect(page.locator("#filterToggle")).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await page.locator("#priorityFilter").selectOption("HIGH");
+    await page.locator("#fromDate").fill("2026-12-30");
+    await page.locator("#toDate").fill("2026-12-29");
+    await page.locator("#applyFilters").click();
+    await expect(page.locator("#rangeError")).toHaveText(
+      "From date must not exceed To date.",
+    );
+    await expect(page.locator("#pager")).toContainText("54 tasks");
+    await page.locator("#fromDate").fill("");
+    await page.locator("#toDate").fill("");
+    await page.locator("#applyFilters").click();
+    await expect(page.locator("#activeFilters")).toContainText(
+      "Priority: High",
+    );
+    await expect(page.locator("#pager")).toContainText("28 tasks");
+    await page.locator("#filterToggle").click();
+    await page.locator("#resetFilters").click();
+    await expect(page.locator("#pager")).toContainText("54 tasks");
+    const localDay = await page.evaluate(() => {
+      const day = new Date();
+      return [
+        day.getFullYear(),
+        String(day.getMonth() + 1).padStart(2, "0"),
+        String(day.getDate()).padStart(2, "0"),
+      ].join("-");
+    });
+    for (const [field, total] of [
+      ["startDate", 1],
+      ["dueDate", 0],
+      ["createdAt", 54],
+      ["modifiedAt", 54],
+      ["completedAt", 0],
+    ]) {
+      await page.locator("#dateField").selectOption(field);
+      await page.locator("#fromDate").fill(localDay);
+      await page.locator("#toDate").fill(localDay);
+      await page.locator("#applyFilters").click();
+      await expect(page.locator("#pager")).toContainText(`${total} tasks`);
+      await page.locator("#filterToggle").click();
+      await page.locator("#resetFilters").click();
+      await expect(page.locator("#pager")).toContainText("54 tasks");
+    }
+    await page.locator("#priorityFilter").selectOption("LOW");
+    await page.locator("#heading").click();
+    await expect(page.locator("#filterPopup")).toBeHidden();
+    await page.locator("#filterToggle").click();
+    await expect(page.locator("#priorityFilter")).toHaveValue("");
+    await page.locator("#closeFilters").click();
+    await expect(page.locator("#filterToggle")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#filterToggle")).toBeFocused();
+    await page.locator("#sortToggle").click();
+    for (const field of [
+      "createdAt",
+      "startDate",
+      "dueDate",
+      "completedAt",
+      "title",
+      "priority",
+      "modifiedAt",
+    ]) {
+      await page.locator("#sort").selectOption(field);
+      await expect(page.locator("#pager")).toContainText("54 tasks");
+    }
+    await page.locator("#sortOrder").selectOption("asc");
+    await expect(page.locator("#pager")).toContainText("54 tasks");
+    await page.keyboard.press("Escape");
+    await page.locator("#stats .filter-card").nth(2).click();
+    await expect(page.locator("#stats .filter-card").nth(2)).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await page.locator("#stats .filter-card").nth(2).click();
+    await expect(page.locator("#activeFilters")).toContainText("All tasks");
+    await capture(page, "discovery-desktop-filled");
+    await page.locator("#search").fill("Plan first");
+    await page.locator("#stats .filter-card").nth(2).click();
+    await expect(page.locator(".tasktitle")).toHaveText("Plan first");
+    await page.getByRole("checkbox", { name: "Complete Plan first" }).click();
+    await expect(page.locator(".tasktitle")).toHaveCount(0);
+    await page.locator("#stats .filter-card").nth(3).click();
+    await expect(page.locator(".tasktitle")).toHaveText("Plan first");
+    await page.locator(".table-actions button", { hasText: "Edit" }).click();
+    await expect(page.locator("#task-editor-title")).toHaveValue("Plan first");
+    await page
+      .locator("#task-editor-content .ql-editor")
+      .fill("Filtered detail");
+    await page.getByRole("button", { name: "Checklist", exact: true }).click();
+    await page.locator(".task-editor-dialog button[type=submit]").click();
+    await expect(page.locator(".preview-wrap .ql-editor")).toContainText(
+      "Filtered detail",
+    );
+    await expect(page.locator(".detail small")).toContainText(
+      "0/1 checklist items",
+    );
+    await page.locator(".preview-wrap .ql-ui").first().click();
+    await expect(page.locator(".detail small")).toContainText(
+      "1/1 checklist items",
+    );
+    await page.getByRole("button", { name: "Delete Plan first" }).click();
+    await page.locator("#confirmDelete").click();
+    await expect(page.locator(".tasktitle")).toHaveCount(0);
+    await page.locator("#search").fill("");
+    await page.locator("#stats .filter-card").nth(3).click();
+    await expect(page.locator("#pager")).toContainText("53 tasks");
+    await page.getByRole("button", { name: "Next page" }).click();
+    await expect(page.locator("#pager")).toContainText("2 / 2");
+    for (const remaining of [2, 1, 50]) {
+      await page
+        .locator(".table-actions button[aria-label^='Delete']")
+        .first()
+        .click();
+      await page.locator("#confirmDelete").click();
+      await expect(page.locator(".tasktitle")).toHaveCount(remaining);
+    }
+    await expect(page.locator("#pager")).toContainText("1 / 1");
+    await expect(page.locator("#pager")).toContainText("50 tasks");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator("#overviewToggle")).toBeVisible();
+    await capture(page, "discovery-mobile-filled");
+    await page.locator("#overviewToggle").click();
+    await expect(page.locator("#stats")).toBeHidden();
+    await page.locator("#overviewToggle").click();
+    await expect(page.locator("#stats")).toBeVisible();
+    await page.locator("#filterToggle").click();
+    await capture(page, "discovery-mobile-popup");
+    await page.keyboard.press("Escape");
+    expect(
+      await page
+        .locator(".table-scroll")
+        .evaluate((node) => node.scrollWidth > node.clientWidth),
+    ).toBe(true);
+    await page.locator("#mobileMenu").click();
+    await page.locator("#logout").click();
+    await page.locator("#goRegister").click();
+    await register(
+      page,
+      "Second Discovery",
+      "discovery-second@example.test",
+      "Engineer",
+    );
+    await login(page, "discovery-second@example.test");
+    await expect(page.locator("#pager")).toContainText("0 tasks");
+    await expect(page.locator("#activeFilters")).toContainText("All tasks");
+    await capture(page, "discovery-mobile-empty");
+    await page.locator("#filterToggle").click();
+    await capture(page, "discovery-mobile-empty-popup");
+    await page.keyboard.press("Escape");
+    const reference = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+    });
+    try {
+      await reference.goto(`file:///${source.replaceAll("\\", "/")}`, {
+        waitUntil: "domcontentloaded",
+      });
+      await reference.evaluate(() => window.eval("enterAccount(db.users[0])"));
+      await capture(reference, "discovery-source-mobile-empty");
+      await reference.locator("#filterToggle").click();
+      await capture(reference, "discovery-source-mobile-empty-popup");
+    } finally {
+      await reference.close();
+    }
+  } finally {
+    await context.close();
+    await removeDiscoveryFixtures([email, "discovery-second@example.test"]);
+  }
+});
+
+test("discovery rejects failed and stale responses without replacing current results", async ({
+  browser,
+}) => {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  const matcher = /\/api\/tasks\?/;
+  try {
+    await register(
+      page,
+      "Discovery Fault",
+      "discovery-fault@example.test",
+      "Designer",
+    );
+    await login(page, "discovery-fault@example.test");
+    await page.locator("#new").click();
+    await page.locator("#task-editor-title").fill("Stable task");
+    await page.locator("#task-editor-priority").selectOption("LOW");
+    await page.locator(".task-editor-dialog button[type=submit]").click();
+    await expect(page.locator(".tasktitle")).toHaveText("Stable task");
+    await page.route(matcher, (route) =>
+      route.fulfill({
+        status: 400,
+        json: { error: "validation_error", field: "search" },
+      }),
+    );
+    await page.locator("#search").fill("bad");
+    await expect(page.locator("#taskError")).toHaveText(
+      "Periksa kembali data yang diisi.",
+    );
+    await expect(page.locator(".tasktitle")).toHaveText("Stable task");
+    await capture(page, "discovery-400-preserved");
+    await page.unroute(matcher);
+    await page.route(matcher, (route) =>
+      route.fulfill({ status: 503, json: { error: "service_unavailable" } }),
+    );
+    await page.locator("#search").fill("unavailable");
+    await expect(page.locator("#taskError")).toHaveText(
+      "Layanan tugas sedang tidak tersedia. Coba lagi nanti.",
+    );
+    await expect(page.locator(".tasktitle")).toHaveText("Stable task");
+    await page.unroute(matcher);
+    await page.route(matcher, async (route) => {
+      if (new URL(route.request().url()).searchParams.get("search") === "slow")
+        await new Promise((done) => setTimeout(done, 500));
+      await route.continue();
+    });
+    await page.locator("#search").fill("slow");
+    await page.locator("#search").fill("Stable");
+    await expect(page.locator("#taskError")).toBeEmpty();
+    await expect(page.locator(".tasktitle")).toHaveText("Stable task");
+    await page.waitForTimeout(600);
+    await expect(page.locator(".tasktitle")).toHaveText("Stable task");
+    await page.unroute(matcher);
+    await page.route(matcher, (route) =>
+      route.fulfill({ status: 401, json: { error: "session_required" } }),
+    );
+    await page.locator("#search").fill("expire");
+    await expect(page.locator("#welcome")).toBeVisible();
+    await expect(page.locator("#activeFilters")).toContainText("All tasks");
+    await expect(page.locator("#search")).toHaveValue("");
+  } finally {
+    await page.close();
+    await removeDiscoveryFixtures(["discovery-fault@example.test"]);
+  }
 });
 
 test("registration, login, reload, two accounts and sign-out use MySQL", async ({
@@ -296,7 +662,7 @@ test("shared transport keeps account and task failure policy in Chromium", async
       "Layanan sedang tidak tersedia. Coba lagi nanti.",
     );
     await page.unroute("**/api/sessions");
-    await page.route("**/api/tasks", (route) =>
+    await page.route(/\/api\/tasks\?/, (route) =>
       route.fulfill({ status: 200, body: "not json" }),
     );
     await login(page, "transport@example.test");
@@ -305,7 +671,7 @@ test("shared transport keeps account and task failure policy in Chromium", async
     );
     await expect(page.locator(".tasktitle")).toHaveCount(0);
     await capture(page, "transport-task-invalid-body");
-    await page.unroute("**/api/tasks");
+    await page.unroute(/\/api\/tasks\?/);
     await page.reload();
     await expect(page.locator("#tasks")).toHaveText(
       "No tasks match the current filters.",
