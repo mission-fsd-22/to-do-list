@@ -374,6 +374,7 @@ test("task list, editor, persistence and account isolation in Chromium", async (
       await expect(page.locator(".task-editor-dialog")).toBeVisible();
       await page.locator("#task-editor-title").fill(`Plan ${viewport.name}`);
       await page.locator("#task-editor-priority").selectOption("HIGH");
+      await page.locator("#task-editor-start").fill("2026-12-29");
       await page.locator("#task-editor-due").fill("2027-01-02");
       await page
         .locator("#task-editor-content .ql-editor")
@@ -454,6 +455,13 @@ test("task list, editor, persistence and account isolation in Chromium", async (
       ).toBeChecked();
       await page.locator(".task-row-name input[type=checkbox]").click();
       await expect(page.locator(".done-title")).toHaveCount(0);
+      await capture(page, `task-${viewport.name}-reopened`);
+      const [reopenedRows] = await root.query(
+        "SELECT status, completed_at FROM daily_test.tasks WHERE id = ?",
+        [rows[0].id],
+      );
+      expect(reopenedRows[0].status).toBe("TODO");
+      expect(reopenedRows[0].completed_at).toBeNull();
       await register(
         second,
         "Other Owner",

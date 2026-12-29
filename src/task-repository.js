@@ -24,6 +24,14 @@ function taskJson(row) {
   };
 }
 
+function completedAtTransition(status) {
+  return {
+    expression:
+      "CASE WHEN ? = 'TODO' THEN NULL WHEN status = 'DONE' THEN completed_at ELSE CURRENT_TIMESTAMP(3) END",
+    parameters: [status],
+  };
+}
+
 async function withConnection(pool, callback) {
   const connection = await pool.getConnection();
   try {
@@ -98,14 +106,15 @@ export function createTask(pool, accountId, draft) {
 
 export function updateTask(pool, id, accountId, draft) {
   return mutate(pool, async (connection) => {
+    const transition = completedAtTransition(draft.status);
     const [result] = await connection.execute(
       `UPDATE tasks SET
-       completed_at = CASE WHEN ? = 'TODO' THEN NULL WHEN status = 'DONE' THEN completed_at ELSE CURRENT_TIMESTAMP(3) END,
+       completed_at = ${transition.expression},
        title = ?, priority = ?, status = ?, start_date = ?, due_date = ?, content = ?,
        modified_by_account_id = ?, updated_at = CURRENT_TIMESTAMP(3)
        WHERE id = ? AND account_id = ?`,
       [
-        draft.status,
+        ...transition.parameters,
         draft.title,
         draft.priority,
         draft.status,
@@ -123,12 +132,13 @@ export function updateTask(pool, id, accountId, draft) {
 
 export function setTaskStatus(pool, id, accountId, status) {
   return mutate(pool, async (connection) => {
+    const transition = completedAtTransition(status);
     const [result] = await connection.execute(
       `UPDATE tasks SET
-       completed_at = CASE WHEN ? = 'TODO' THEN NULL WHEN status = 'DONE' THEN completed_at ELSE CURRENT_TIMESTAMP(3) END,
+       completed_at = ${transition.expression},
        status = ?, modified_by_account_id = ?, updated_at = CURRENT_TIMESTAMP(3)
        WHERE id = ? AND account_id = ?`,
-      [status, status, accountId, id, accountId],
+      [...transition.parameters, status, accountId, id, accountId],
     );
     return result.affectedRows ? one(connection, id, accountId) : null;
   });

@@ -384,6 +384,85 @@ try {
   });
   assert.equal(reopened.body.status, "TODO");
   assert.equal(reopened.body.completedAt, null);
+  async function storedStatus(id) {
+    const [rows] = await root.query(
+      "SELECT status, completed_at, account_id, modified_by_account_id FROM daily_task_api.tasks WHERE id = ?",
+      [id],
+    );
+    return rows[0];
+  }
+  for (const method of ["PUT", "PATCH"]) {
+    const fixture = await api("/api/tasks", {
+      method: "POST",
+      body: { ...draft, title: `${method} transitions` },
+      cookie: alice.cookie,
+    });
+    assert.equal(fixture.status, 201);
+    const id = fixture.body.id;
+    const path = `/api/tasks/${id}${method === "PATCH" ? "/status" : ""}`;
+    const change = (status, cookie = alice.cookie) =>
+      api(path, {
+        method,
+        body: method === "PUT" ? { ...draft, status } : { status },
+        cookie,
+      });
+    const initial = await storedStatus(id);
+    assert.equal(initial.status, "TODO");
+    assert.equal(initial.completed_at, null);
+    const firstDone = await change("DONE");
+    const doneRow = await storedStatus(id);
+    assert.equal(firstDone.status, 200, `${method} TODO to DONE`);
+    assert.equal(firstDone.body.status, doneRow.status);
+    assert.equal(
+      firstDone.body.completedAt,
+      doneRow.completed_at.toISOString(),
+    );
+    assert.equal(String(doneRow.account_id), alice.id);
+    assert.equal(String(doneRow.modified_by_account_id), alice.id);
+    const sameDone = await change("DONE");
+    const sameDoneRow = await storedStatus(id);
+    assert.equal(sameDone.status, 200, `${method} DONE to DONE`);
+    assert.equal(sameDone.body.completedAt, firstDone.body.completedAt);
+    assert.equal(
+      sameDoneRow.completed_at.toISOString(),
+      firstDone.body.completedAt,
+    );
+    const toDo = await change("TODO");
+    const toDoRow = await storedStatus(id);
+    assert.equal(toDo.status, 200, `${method} DONE to TODO`);
+    assert.equal(toDo.body.completedAt, null);
+    assert.equal(toDoRow.status, "TODO");
+    assert.equal(toDoRow.completed_at, null);
+    const sameToDo = await change("TODO");
+    const sameToDoRow = await storedStatus(id);
+    assert.equal(sameToDo.status, 200, `${method} TODO to TODO`);
+    assert.equal(sameToDo.body.completedAt, null);
+    assert.equal(sameToDoRow.completed_at, null);
+    assert.equal((await change("DONE", bob.cookie)).status, 404);
+    assert.deepEqual(await storedStatus(id), sameToDoRow);
+    assert.equal(
+      (
+        await api(`/api/tasks/999${method === "PATCH" ? "/status" : ""}`, {
+          method,
+          body:
+            method === "PUT"
+              ? { ...draft, status: "DONE" }
+              : { status: "DONE" },
+          cookie: alice.cookie,
+        })
+      ).status,
+      404,
+    );
+    assert.equal(
+      (
+        await api(path.replace(/\/status$/, ""), {
+          method: "DELETE",
+          cookie: alice.cookie,
+        })
+      ).status,
+      204,
+    );
+  }
   assert.equal(
     (
       await api(`/api/tasks/${created.body.id}/status`, {
@@ -449,12 +528,20 @@ try {
     ).status,
     503,
   );
-  await root.query("DROP TRIGGER daily_task_api.fail_task_update");
   assert.equal(
-    (await api(`/api/tasks/${created.body.id}`, { cookie: alice.cookie })).body
-      .status,
-    "TODO",
+    (
+      await api(`/api/tasks/${created.body.id}`, {
+        method: "PUT",
+        body: { ...draft, status: "DONE" },
+        cookie: alice.cookie,
+      })
+    ).status,
+    503,
   );
+  await root.query("DROP TRIGGER daily_task_api.fail_task_update");
+  const afterFailedWrite = await storedStatus(created.body.id);
+  assert.equal(afterFailedWrite.status, "TODO");
+  assert.equal(afterFailedWrite.completed_at, null);
   assert.equal(
     (
       await api(`/api/tasks/${created.body.id}`, {
@@ -474,7 +561,7 @@ try {
     1,
   );
   console.log(
-    "Task API: empty, CRUD/Delta, DONE/reopen, two-account isolation, invalid matrix, 404, CSRF, faulted writes passed",
+    "Task API: empty, CRUD/Delta, PUT/PATCH transition matrix, two-account isolation, invalid matrix, 404, CSRF, faulted writes passed",
   );
 } finally {
   if (server) await new Promise((resolve) => server.close(resolve));

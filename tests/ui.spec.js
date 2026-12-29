@@ -132,11 +132,17 @@ test("source list reference at desktop and mobile widths", async ({
       }, viewport.name);
       await expect(page.locator(".tasktitle")).toBeVisible();
       await capture(page, `source-task-${viewport.name}-filled`);
-      await page.evaluate(() => {
+      await page.evaluate((name) => {
+        db.tasks[0].title = `Revised ${name}`;
         db.tasks[0].status = "DONE";
         enterAccount(db.users[0]);
-      });
+      }, viewport.name);
       await capture(page, `source-task-${viewport.name}-done`);
+      await page.evaluate(() => {
+        db.tasks[0].status = "TODO";
+        enterAccount(db.users[0]);
+      });
+      await capture(page, `source-task-${viewport.name}-reopened`);
     } finally {
       await page.close();
     }
