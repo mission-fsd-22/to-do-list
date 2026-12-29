@@ -6,6 +6,11 @@
 - Project Context yang aktif menentukan cakupan produk; Stack Context yang aktif menentukan batas teknologi dan penyimpanan. Ticket yang sudah disetujui menentukan pekerjaan yang boleh dikerjakan pada satu tahap. Bila detail prototipe bertentangan dengan keputusan tersebut, ikuti keputusan yang disetujui dan catat perbedaannya pada artefak perencanaan atau bukti ticket.
 - Source-faithfulness berlaku pada bagian UI yang masuk scope ticket, bukan kewajiban menyalin seluruh isi prototipe pada ticket pertama. Mekanisme demo di HTML seperti `localStorage` bukan kontrak penyimpanan aplikasi akhir; implementasikan perilaku pengguna melalui arsitektur yang disetujui.
 
+## Gerbang persetujuan database dan query
+
+- Untuk setiap pekerjaan yang menyentuh database atau query, termasuk skema, migrasi, relasi, penyimpanan, pembacaan, filter, pengurutan, dan penghapusan data, periksa keadaan yang ada lalu **tampilkan kepada pengguna skema dan ERD terlebih dahulu**. Tunjukkan tabel/kolom dan tipe yang relevan, kunci serta relasi dan kardinalitas, perubahan yang diusulkan, dan bagaimana query yang terdampak memakai skema tersebut. Untuk pekerjaan query tanpa perubahan skema, tampilkan skema/ERD yang berlaku dan jelaskan bahwa tidak ada perubahan struktur.
+- Tandai dengan jelas bagian yang sudah ada dan yang masih berupa usulan. Minta **konfirmasi eksplisit pengguna** atas skema dan ERD yang ditampilkan, lalu tunggu jawabannya sebelum melanjutkan pekerjaan database atau query yang bergantung padanya, termasuk membuat ticket final, menulis migrasi atau query, dan mengubah kode terkait. Persetujuan atas skema/ERD sebelumnya berlaku hanya selama cakupan dan rancangannya tidak berubah; tampilkan revisi dan tunggu konfirmasi lagi bila ada perubahan material.
+
 ## Saat menyusun ticket set
 
 - Untuk setiap work scope yang menyentuh UI, tunjukkan bagian sumber yang relevan: halaman sambutan, daftar, masuk, kerangka My Tasks, daftar dan filter tugas, editor tugas, atau Settings, sesuai scope nyata. Cantumkan state yang perlu tampil, termasuk kosong, berisi data, validasi, dialog, tema, dan ukuran layar bila relevan.
