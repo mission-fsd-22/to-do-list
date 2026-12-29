@@ -30,6 +30,13 @@
 .task-table .detail td {
   padding: 0 20px 12px 48px;
 }
+.task-table .detail small {
+  display: block;
+  margin-top: 6px;
+}
+.task-table .detail button {
+  margin-top: 8px;
+}
 .task-row-name,
 .table-actions {
   display: flex;

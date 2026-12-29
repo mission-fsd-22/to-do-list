@@ -90,7 +90,14 @@ test("source list reference at desktop and mobile widths", async ({
           content: {
             format: "quill-delta",
             version: 1,
-            data: { ops: [{ insert: "Review notes\n" }] },
+            data: {
+              ops: [
+                { insert: "Review notes" },
+                { insert: "\n", attributes: { list: "checked" } },
+                { insert: { divider: true } },
+                { insert: "\n", attributes: { list: "unchecked" } },
+              ],
+            },
           },
         });
         enterAccount(db.users[0]);
