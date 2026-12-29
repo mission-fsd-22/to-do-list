@@ -1,19 +1,9 @@
 /* global document */
 import { createTaskEditor } from "./task-editor.js";
 import { createTaskList } from "./task-list.js";
+import { requestJson } from "./json-transport.js";
 
 const unavailable = "Layanan tugas sedang tidak tersedia. Coba lagi nanti.";
-
-async function request(path, options = {}) {
-  const response = await fetch(path, {
-    credentials: "same-origin",
-    ...options,
-    headers: options.body ? { "Content-Type": "application/json" } : {},
-  });
-  const body =
-    response.status === 204 ? null : await response.json().catch(() => null);
-  return { ok: response.ok, status: response.status, body };
-}
 
 export function createTaskWorkspace(root, { onSessionLost }) {
   const host = root.querySelector("#tasks");
@@ -48,7 +38,7 @@ export function createTaskWorkspace(root, { onSessionLost }) {
   async function reload({ keepError = false } = {}) {
     const current = generation;
     try {
-      const result = await request("/api/tasks");
+      const result = await requestJson("/api/tasks");
       if (current !== generation) return false;
       if (!result.ok) {
         report(issue(result));
@@ -68,7 +58,7 @@ export function createTaskWorkspace(root, { onSessionLost }) {
     busy = true;
     const current = generation;
     try {
-      const result = await request(path, options);
+      const result = await requestJson(path, options);
       if (current !== generation) return { error: "Session changed." };
       if (!result.ok) {
         const message = issue(result);
@@ -101,7 +91,7 @@ export function createTaskWorkspace(root, { onSessionLost }) {
     if (!profile) return;
     const current = generation;
     try {
-      const result = await request(`/api/tasks/${task.id}`);
+      const result = await requestJson(`/api/tasks/${task.id}`);
       if (current !== generation) return;
       if (!result.ok) {
         report(issue(result));

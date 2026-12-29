@@ -1,6 +1,7 @@
 /* global document */
 import { createDailyUI } from "./daily.js";
 import { createTaskWorkspace } from "./task-client.js";
+import { requestJson } from "./json-transport.js";
 
 const messages = {
   validation_error: "Periksa kembali data yang diisi.",
@@ -16,17 +17,6 @@ let generation = 0;
 let ui;
 let tasks;
 
-async function request(path, options = {}) {
-  const response = await fetch(path, {
-    credentials: "same-origin",
-    ...options,
-    headers: options.body ? { "Content-Type": "application/json" } : {},
-  });
-  if (response.status === 204) return { ok: true, status: 204 };
-  const body = await response.json().catch(() => ({}));
-  return { ok: response.ok, status: response.status, body };
-}
-
 function errorMessage(result) {
   return messages[result?.body?.error] || unavailable;
 }
@@ -34,7 +24,7 @@ function errorMessage(result) {
 async function profile() {
   const current = ++generation;
   try {
-    const result = await request("/api/profile");
+    const result = await requestJson("/api/profile");
     if (current !== generation) return;
     if (result.ok) {
       ui.setState({
@@ -64,7 +54,7 @@ async function submit(path, body, onSuccess) {
   pending = true;
   const current = ++generation;
   try {
-    const result = await request(path, {
+    const result = await requestJson(path, {
       method: "POST",
       body: JSON.stringify(body),
     });
@@ -97,7 +87,7 @@ ui = createDailyUI(document.querySelector("#app"), {
     pending = true;
     const current = ++generation;
     try {
-      const result = await request("/api/sessions/current", {
+      const result = await requestJson("/api/sessions/current", {
         method: "DELETE",
       });
       if (current !== generation) return;

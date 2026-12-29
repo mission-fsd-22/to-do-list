@@ -267,6 +267,89 @@ for (const viewport of [
   });
 }
 
+test("shared transport keeps account and task failure policy in Chromium", async ({
+  browser,
+}) => {
+  const page = await browser.newPage();
+  try {
+    await register(
+      page,
+      "Transport Owner",
+      "transport@example.test",
+      "Designer",
+    );
+    await page.route("**/api/sessions", (route) =>
+      route.fulfill({ status: 503, json: { error: "service_unavailable" } }),
+    );
+    await page.locator("#loginEmail").fill("transport@example.test");
+    await page.locator("#loginPassword").fill("A long test password 123");
+    await page.locator("#loginForm button.primary").click();
+    await expect(page.locator("#authError")).toHaveText(
+      "Layanan sedang tidak tersedia. Coba lagi nanti.",
+    );
+    await capture(page, "transport-account-http-error");
+    await page.unroute("**/api/sessions");
+    await page.route("**/api/sessions", (route) => route.abort());
+    await page.locator("#loginForm button.primary").click();
+    await expect(page.locator("#workspace")).toBeHidden();
+    await expect(page.locator("#authError")).toHaveText(
+      "Layanan sedang tidak tersedia. Coba lagi nanti.",
+    );
+    await page.unroute("**/api/sessions");
+    await page.route("**/api/tasks", (route) =>
+      route.fulfill({ status: 200, body: "not json" }),
+    );
+    await login(page, "transport@example.test");
+    await expect(page.locator("#taskError")).toHaveText(
+      "Layanan tugas sedang tidak tersedia. Coba lagi nanti.",
+    );
+    await expect(page.locator(".tasktitle")).toHaveCount(0);
+    await capture(page, "transport-task-invalid-body");
+    await page.unroute("**/api/tasks");
+    await page.reload();
+    await expect(page.locator("#tasks")).toHaveText(
+      "No tasks match the current filters.",
+    );
+    await page.locator("#new").click();
+    await page.locator("#task-editor-title").fill("Transport task");
+    await page.locator("#task-editor-priority").selectOption("LOW");
+    await page.route("**/api/tasks", (route) => route.abort());
+    await page.locator(".task-editor-dialog button[type=submit]").click();
+    await expect(page.locator("#task-editor-error")).toContainText(
+      "Layanan tugas sedang tidak tersedia",
+    );
+    await expect(page.locator("#task-editor-title")).toHaveValue(
+      "Transport task",
+    );
+    await capture(page, "transport-task-network-error");
+    await page.unroute("**/api/tasks");
+    await page.locator(".task-editor-dialog button[type=submit]").click();
+    await expect(page.locator(".tasktitle")).toHaveText("Transport task");
+    await page.getByRole("button", { name: "Delete Transport task" }).click();
+    const deleted = page.waitForResponse(
+      (response) =>
+        /\/api\/tasks\/\d+$/.test(response.url()) &&
+        response.request().method() === "DELETE",
+    );
+    await page.locator("#confirmDelete").click();
+    expect((await deleted).status()).toBe(204);
+    await expect(page.locator("#tasks")).toHaveText(
+      "No tasks match the current filters.",
+    );
+    await page.route("**/api/profile", (route) =>
+      route.fulfill({ status: 200, body: "" }),
+    );
+    await page.reload();
+    await expect(page.locator("#welcome")).toBeVisible();
+    await expect(page.locator("#authError")).toHaveText(
+      "Layanan sedang tidak tersedia. Coba lagi nanti.",
+    );
+    await capture(page, "transport-profile-invalid-body");
+  } finally {
+    await page.close();
+  }
+});
+
 test("task list, editor, persistence and account isolation in Chromium", async ({
   browser,
 }) => {
