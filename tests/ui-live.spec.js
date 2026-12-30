@@ -1553,6 +1553,8 @@ test("M5-02 live cards, visible selection and responsive source regions", async 
       [owner],
     );
     expect(after[0][0].count).toBe(1);
+    await page.getByLabel("Tasks per page").selectOption("25");
+    await expect(page.locator(".task-card")).toHaveCount(12);
     for (const theme of ["light", "dark"]) {
       if (theme === "dark") {
         await page.setViewportSize({ width: 390, height: 900 });
@@ -1564,7 +1566,7 @@ test("M5-02 live cards, visible selection and responsive source regions", async 
       }
       for (const width of [320, 390, 700, 1280]) {
         await page.setViewportSize({ width, height: 900 });
-        await expect(page.locator(".task-card")).toHaveCount(10);
+        await expect(page.locator(".task-card")).toHaveCount(12);
         const metrics = await page.evaluate(() => {
           const luminance = (color) => {
             const parts = color
@@ -1617,6 +1619,18 @@ test("M5-02 live cards, visible selection and responsive source regions", async 
           await expect(page.locator("#overviewToggle")).toBeVisible();
         else await expect(page.locator("#overviewToggle")).toBeHidden();
         await capture(page, `m5-02-filled-${width}-${theme}`);
+      }
+      if (theme === "dark") {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.locator("#selectPage").click();
+        await expect(page.locator(".task-select:checked")).toHaveCount(12);
+        await capture(page, "m5-02-selected-390-dark");
+        await page.locator("#selectPage").click();
+        await page.locator("#search").fill("No matching card");
+        await expect(page.locator("#selectPage")).toBeDisabled();
+        await capture(page, "m5-02-filtered-empty-390-dark");
+        await page.locator("#search").fill("");
+        await expect(page.locator(".task-card")).toHaveCount(12);
       }
     }
     await page.clock.install();
