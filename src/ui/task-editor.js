@@ -5,6 +5,7 @@ import {
   taskQuillFormats,
   validTaskContent,
 } from "./task-rich-content.js";
+import { localDay } from "./local-calendar.js";
 const validDate = (value) => {
   if (value === null) return true;
   if (typeof value !== "string") return false;
@@ -19,15 +20,6 @@ const validDate = (value) => {
     date.getUTCDate() === day
   );
 };
-
-function localDay() {
-  const date = new Date();
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, "0"),
-    String(date.getDate()).padStart(2, "0"),
-  ].join("-");
-}
 
 function displayTime(value) {
   const date = new Date(value);

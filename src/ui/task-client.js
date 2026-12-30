@@ -3,23 +3,13 @@ import { createTaskEditor } from "./task-editor.js";
 import { createTaskList } from "./task-list.js";
 import { requestJson } from "./json-transport.js";
 import { createTaskDiscoveryUI } from "./task-discovery-ui.js";
+import { localDay, localMidnight } from "./local-calendar.js";
 
 const unavailable = "Layanan tugas sedang tidak tersedia. Coba lagi nanti.";
 
-function localDate(value = new Date()) {
-  return [
-    value.getFullYear(),
-    String(value.getMonth() + 1).padStart(2, "0"),
-    String(value.getDate()).padStart(2, "0"),
-  ].join("-");
-}
-function localMidnight(value, nextDay = false) {
-  const [year, month, day] = value.split("-").map(Number);
-  return new Date(year, month - 1, day + Number(nextDay)).toISOString();
-}
 function discoveryPath(query) {
   const params = new URLSearchParams({
-    localDay: localDate(),
+    localDay: localDay(),
     view: query.view,
     sort: query.sort,
     order: query.order,

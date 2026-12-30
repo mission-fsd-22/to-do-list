@@ -296,6 +296,136 @@ test("source list reference at desktop and mobile widths", async ({
   }
 });
 
+test("shared browser calendar drives discovery and task create", async ({
+  browser,
+}) => {
+  for (const scenario of [
+    {
+      name: "spring-desktop",
+      zone: "America/New_York",
+      time: "2026-03-09T02:00:00.000Z",
+      day: "2026-03-08",
+      from: "2026-03-08T05:00:00.000Z",
+      to: "2026-03-09T04:00:00.000Z",
+      width: 1440,
+      height: 900,
+    },
+    {
+      name: "tokyo-mobile",
+      zone: "Asia/Tokyo",
+      time: "2026-03-09T02:00:00.000Z",
+      day: "2026-03-09",
+      from: "2026-03-08T15:00:00.000Z",
+      to: "2026-03-09T15:00:00.000Z",
+      width: 390,
+      height: 844,
+    },
+    {
+      name: "fall-desktop",
+      zone: "America/New_York",
+      time: "2026-11-01T12:00:00.000Z",
+      day: "2026-11-01",
+      from: "2026-11-01T04:00:00.000Z",
+      to: "2026-11-02T05:00:00.000Z",
+      width: 1440,
+      height: 900,
+    },
+  ]) {
+    const context = await browser.newContext({
+      timezoneId: scenario.zone,
+      viewport: { width: scenario.width, height: scenario.height },
+    });
+    const page = await context.newPage();
+    const urls = [];
+    try {
+      await page.clock.install({ time: new Date(scenario.time) });
+      await page.route("**/api/profile", (route) =>
+        route.fulfill({ json: profile }),
+      );
+      await page.route(/\/api\/tasks\?/, (route) => {
+        urls.push(new URL(route.request().url()));
+        return route.fulfill({
+          json: {
+            tasks: [],
+            counts: {
+              Today: 0,
+              Upcoming: 0,
+              "To Do": 0,
+              Completed: 0,
+              Overdue: 0,
+            },
+            total: 0,
+            page: 1,
+            pageSize: 10,
+          },
+        });
+      });
+      await page.goto(base);
+      await expect(page.locator("#pager")).toContainText("0 tasks");
+      expect(urls.at(-1).searchParams.get("localDay")).toBe(scenario.day);
+      await capture(page, `calendar-current-${scenario.name}-empty`);
+      await page.locator("#stats .filter-card").first().click();
+      await expect(page.locator("#activeFilters")).toContainText("Today");
+      expect(urls.at(-1).searchParams.get("view")).toBe("Today");
+      await page.locator("#filterToggle").click();
+      await page.locator("#dateField").selectOption("createdAt");
+      await page.locator("#fromDate").fill(scenario.day);
+      await page.locator("#toDate").fill(scenario.day);
+      await page.locator("#applyFilters").click();
+      await expect(page.locator("#activeFilters")).toContainText(scenario.day);
+      const range = urls.at(-1).searchParams;
+      expect(range.get("localDay")).toBe(scenario.day);
+      expect(range.get("fromInstant")).toBe(scenario.from);
+      expect(range.get("toExclusive")).toBe(scenario.to);
+      expect(
+        await page.evaluate(async () => {
+          const { localMidnight } = await import("/local-calendar.js");
+          return ["2026-02-30", "bad", "0999-12-31"].every((value) => {
+            try {
+              localMidnight(value);
+              return false;
+            } catch (error) {
+              return error instanceof RangeError;
+            }
+          });
+        }),
+      ).toBe(true);
+      await capture(page, `calendar-current-${scenario.name}-range`);
+      await page.locator("#new").click();
+      await expect(page.locator("#task-editor-start")).toHaveValue(
+        scenario.day,
+      );
+      await capture(page, `calendar-current-${scenario.name}-create`);
+
+      const sourcePage = await context.newPage();
+      try {
+        await sourcePage.clock.install({ time: new Date(scenario.time) });
+        await sourcePage.goto(`file:///${source.replaceAll("\\", "/")}`, {
+          waitUntil: "domcontentloaded",
+        });
+        await sourcePage.evaluate(() =>
+          window.eval("enterAccount(db.users[0])"),
+        );
+        await capture(sourcePage, `calendar-source-${scenario.name}-empty`);
+        await sourcePage.locator("#stats .filter-card").first().click();
+        await sourcePage.locator("#filterToggle").click();
+        await sourcePage.locator("#dateField").selectOption("createdAt");
+        await sourcePage.locator("#fromDate").fill(scenario.day);
+        await sourcePage.locator("#toDate").fill(scenario.day);
+        await sourcePage.locator("#applyFilters").click();
+        await capture(sourcePage, `calendar-source-${scenario.name}-range`);
+        await sourcePage.locator("#new").click();
+        await expect(sourcePage.locator("#start")).toHaveValue(scenario.day);
+        await capture(sourcePage, `calendar-source-${scenario.name}-create`);
+      } finally {
+        await sourcePage.close();
+      }
+    } finally {
+      await context.close();
+    }
+  }
+});
+
 test("profile and auth errors render as text", async ({ page }) => {
   const unsafe = "<img src=x onerror=alert(1)>";
   await openVisualWorkspace(page, { name: unsafe, jobTitle: unsafe });
