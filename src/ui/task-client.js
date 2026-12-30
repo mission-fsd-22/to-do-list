@@ -1,4 +1,4 @@
-/* global document, URLSearchParams */
+/* global URLSearchParams */
 import { createTaskEditor } from "./task-editor.js";
 import { createTaskList } from "./task-list.js";
 import { requestJson } from "./json-transport.js";
@@ -34,20 +34,19 @@ export function createTaskWorkspace(root, { onSessionLost }) {
   const host = root.querySelector("#tasks");
   const error = root.querySelector("#taskError");
   const newButton = root.querySelector("#new");
-  const deleteDialog = document.createElement("dialog");
-  deleteDialog.className = "task-delete-dialog";
-  deleteDialog.innerHTML = `<form method="dialog"><h2>Delete this task?</h2><p id="deleteTaskName"></p><p id="deleteTaskError" class="danger" role="alert"></p><div class="task-delete-actions"><button value="cancel">Cancel</button><button id="confirmDelete" class="primary" value="confirm">Delete</button></div></form>`;
-  root.append(deleteDialog);
   let profile = null;
   let generation = 0;
   let reloadGeneration = 0;
   let editingId = null;
-  let deleting = null;
-  let deleteTrigger = null;
   let busy = false;
-  const discovery = createTaskDiscoveryUI(root, () => {
-    if (profile) void reload();
-  });
+  const discovery = createTaskDiscoveryUI(
+    root,
+    () => {
+      list.clearSelection();
+      if (profile) void reload();
+    },
+    (all) => list.selectAll(all),
+  );
 
   function report(message) {
     error.textContent = message || "";
@@ -74,8 +73,12 @@ export function createTaskWorkspace(root, { onSessionLost }) {
         report(issue(result));
         return false;
       }
-      list.setTasks(result.body.tasks);
       discovery.render(result.body);
+      list.setTasks(
+        result.body.tasks,
+        JSON.stringify(discovery.getQuery()),
+        result.body.page,
+      );
       if (!keepError) report("");
       return true;
     } catch {
@@ -119,76 +122,20 @@ export function createTaskWorkspace(root, { onSessionLost }) {
     },
   });
 
-  async function edit(task, trigger) {
-    if (!profile) return;
-    const current = generation;
-    try {
-      const result = await requestJson(`/api/tasks/${task.id}`);
-      if (current !== generation) return;
-      if (!result.ok) {
-        report(issue(result));
-        if (result.status === 404) void reload({ keepError: true });
-        return;
-      }
-      editingId = task.id;
-      await editor.open({ mode: "edit", task: result.body, profile, trigger });
-    } catch {
-      if (current === generation) report(unavailable);
-    }
-  }
-  const list = createTaskList(host, {
-    onEdit: (task) => void edit(task, document.activeElement),
-    onStatus: (task, status) =>
-      void mutate(`/api/tasks/${task.id}/status`, {
-        method: "PATCH",
-        body: JSON.stringify({ status }),
-      }),
-    onChecklist: (task, content) =>
-      void mutate(`/api/tasks/${task.id}`, {
-        method: "PUT",
-        body: JSON.stringify({
-          title: task.title,
-          priority: task.priority,
-          status: task.status,
-          startDate: task.startDate,
-          dueDate: task.dueDate,
-          content,
-        }),
-      }),
-    onDelete: (task) => {
-      deleting = task;
-      deleteTrigger = document.activeElement;
-      deleteDialog.querySelector("#deleteTaskName").textContent = task.title;
-      deleteDialog.querySelector("#deleteTaskError").textContent = "";
-      deleteDialog.showModal();
-    },
-  });
+  const list = createTaskList(host, (selection) =>
+    discovery.renderSelection(selection),
+  );
   newButton.addEventListener("click", () => {
     if (!profile) return;
     editingId = null;
     void editor.open({ mode: "create", profile, trigger: newButton });
-  });
-  deleteDialog.addEventListener("close", async () => {
-    if (deleteDialog.returnValue !== "confirm" || !deleting) {
-      if (deleteTrigger?.isConnected) deleteTrigger.focus();
-      return;
-    }
-    const task = deleting;
-    deleting = null;
-    const result = await mutate(`/api/tasks/${task.id}`, { method: "DELETE" });
-    if (result.error) report(result.error);
-    if (result.ok) newButton.focus();
-    else if (deleteTrigger?.isConnected) deleteTrigger.focus();
   });
   function reset() {
     generation++;
     reloadGeneration++;
     profile = null;
     editingId = null;
-    deleting = null;
-    deleteTrigger = null;
     editor.close();
-    if (deleteDialog.open) deleteDialog.close();
     list.clear();
     discovery.reset();
     report("");
@@ -198,6 +145,7 @@ export function createTaskWorkspace(root, { onSessionLost }) {
       generation++;
       reloadGeneration++;
       profile = next;
+      list.clear();
       discovery.reset();
       void reload();
     },
@@ -210,6 +158,7 @@ export function createTaskWorkspace(root, { onSessionLost }) {
       discovery.reset();
       return reload();
     },
+    getSelection: () => list.selection(),
     reset,
   };
 }

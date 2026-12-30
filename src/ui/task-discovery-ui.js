@@ -9,7 +9,7 @@ const fields = {
   completedAt: "Completed date",
 };
 
-export function createTaskDiscoveryUI(root, onChange) {
+export function createTaskDiscoveryUI(root, onChange, onSelectAll) {
   const region = document.createElement("div");
   region.className = "task-discovery";
   region.innerHTML = `<div class="filter-heading"><span>Task overview</span><button type="button" id="overviewToggle" aria-controls="stats" aria-expanded="true" aria-label="Collapse task overview" title="Collapse task overview"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button></div>
@@ -24,6 +24,7 @@ export function createTaskDiscoveryUI(root, onChange) {
   const get = (id) => region.querySelector(`#${id}`);
   let state = defaults();
   let counts = {};
+  let selection = { visibleTaskIds: [], selectedTaskIds: [] };
 
   function defaults() {
     return {
@@ -107,9 +108,35 @@ export function createTaskDiscoveryUI(root, onChange) {
       chip.textContent = label;
       active.append(chip);
     }
+    const checkAll = document.createElement("button");
+    checkAll.type = "button";
+    checkAll.id = "selectPage";
+    checkAll.className = "select-page";
+    checkAll.addEventListener("click", () =>
+      onSelectAll(
+        selection.selectedTaskIds.length !== selection.visibleTaskIds.length,
+      ),
+    );
+    active.append(checkAll);
+    renderSelection(selection);
     const activeFilter = !!(state.priority || state.from || state.to);
     get("filterDot").hidden = !activeFilter;
     get("filterToggle").classList.toggle("has-filter", activeFilter);
+  }
+  function renderSelection(next) {
+    selection = next;
+    const button = get("selectPage");
+    if (!button) return;
+    const all =
+      selection.visibleTaskIds.length > 0 &&
+      selection.selectedTaskIds.length === selection.visibleTaskIds.length;
+    button.disabled = !selection.visibleTaskIds.length;
+    button.dataset.allSelected = String(all);
+    button.textContent = all ? "Uncheck all" : "Check all";
+    button.setAttribute(
+      "aria-label",
+      `${all ? "Uncheck" : "Check"} all visible tasks`,
+    );
   }
   function renderPager(result) {
     const { total, page, pageSize } = result;
@@ -186,6 +213,7 @@ export function createTaskDiscoveryUI(root, onChange) {
   renderPager({ total: 0, page: 1, pageSize: 10 });
   return {
     getQuery: () => ({ ...state }),
+    renderSelection,
     render(result) {
       counts = result.counts;
       state.page = result.page;

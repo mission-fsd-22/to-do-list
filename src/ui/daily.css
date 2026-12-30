@@ -8,27 +8,27 @@ body {
     sans-serif;
   background: var(--bg);
   color: var(--text);
-  --bg: #f6f5f0;
-  --side: #edece6;
-  --surface: #fcfbf8;
-  --line: #dadcd4;
-  --text: #30332e;
-  --muted: #6c7067;
-  --accent: #496b59;
+  --bg: #f5f3ef;
+  --side: #ece9e2;
+  --surface: #fffdf9;
+  --line: #d7d8d3;
+  --text: #292d30;
+  --muted: #62686d;
+  --accent: #365d74;
   --accent-contrast: #fff;
   --danger: #b34d4d;
   --scrim: #161b1766;
   --sidebar-width: 230px;
 }
 body.dark {
-  --bg: #262824;
-  --side: #20221f;
-  --surface: #30332e;
-  --line: #454941;
-  --text: #e8e8df;
-  --muted: #aeb3a8;
-  --accent: #71977e;
-  --accent-contrast: #17231a;
+  --bg: #20252b;
+  --side: #1b2026;
+  --surface: #2b3239;
+  --line: #414950;
+  --text: #ecebe5;
+  --muted: #b2b9bc;
+  --accent: #9bbbd0;
+  --accent-contrast: #182630;
   --danger: #ef9999;
 }
 body.sidebar-collapsed {

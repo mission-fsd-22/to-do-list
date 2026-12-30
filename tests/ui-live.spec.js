@@ -1,4 +1,4 @@
-/* global localStorage, window */
+/* global localStorage, window, document, getComputedStyle */
 import { test, expect } from "@playwright/test";
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -1402,6 +1402,268 @@ test("duplicate, invalid and expired sessions, and database outage stay signed o
       "Layanan sedang tidak tersedia. Coba lagi nanti.",
     );
     await expect(page.locator("#workspace")).toBeHidden();
+  } finally {
+    await context.close();
+  }
+});
+
+test("M5-02 live cards, visible selection and responsive source regions", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+  });
+  const page = await context.newPage();
+  const email = "m5-cards@example.test";
+  try {
+    await register(page, "Card Owner", email, "Designer");
+    await login(page, email);
+    await expect(page.locator("#tasks")).toHaveText(
+      "No tasks match the current filters.",
+    );
+    await expect(page.locator("#selectPage")).toBeDisabled();
+    await expect(page.locator("#pager")).toContainText("0 tasks");
+    await capture(page, "m5-02-empty-390-light");
+    const [accounts] = await root.query(
+      "SELECT id FROM daily_test.accounts WHERE email_normalized = ?",
+      [email],
+    );
+    const owner = accounts[0].id;
+    const today = new Date();
+    const local = [
+      today.getFullYear(),
+      String(today.getMonth() + 1).padStart(2, "0"),
+      String(today.getDate()).padStart(2, "0"),
+    ].join("-");
+    const yesterday = new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      today.getDate() - 1,
+    );
+    const past = [
+      yesterday.getFullYear(),
+      String(yesterday.getMonth() + 1).padStart(2, "0"),
+      String(yesterday.getDate()).padStart(2, "0"),
+    ].join("-");
+    const longContent = {
+      format: "quill-delta",
+      version: 1,
+      data: {
+        ops: [
+          { insert: `<img src=x onerror=alert(1)>\n${"x".repeat(29965)}\n` },
+        ],
+      },
+    };
+    const ordinary = {
+      format: "quill-delta",
+      version: 1,
+      data: { ops: [{ insert: "Review notes\n" }] },
+    };
+    const rows = Array.from({ length: 12 }, (_, index) => [
+      owner,
+      owner,
+      index === 0 ? "T".repeat(255) : `Card ${String(index).padStart(2, "0")}`,
+      ["HIGH", "MEDIUM", "LOW"][index % 3],
+      index === 2 ? "DONE" : "TODO",
+      index === 1 ? null : local,
+      index === 0 ? past : index === 1 ? local : null,
+      JSON.stringify(index === 0 ? longContent : ordinary),
+    ]);
+    await root.query(
+      "INSERT INTO daily_test.tasks (account_id, modified_by_account_id, title, priority, status, start_date, due_date, content) VALUES ?",
+      [rows],
+    );
+    await page.reload();
+    await expect(page.locator(".task-card")).toHaveCount(10);
+    await expect(
+      page.locator(".task-card").first().locator(".task-select"),
+    ).toBeVisible();
+    await page.getByLabel("Tasks per page").selectOption("25");
+    await expect(page.locator(".task-card")).toHaveCount(12);
+    await expect(page.locator(".task-card .task-badge.overdue")).toHaveCount(1);
+    await expect(page.locator(".task-card .done-title")).toHaveCount(1);
+    await expect(page.locator(".task-card .task-excerpt img")).toHaveCount(0);
+    await expect(page.locator(".task-card .ql-ui")).toHaveCount(0);
+    const longCard = page.locator(".task-card", { hasText: "T".repeat(50) });
+    await expect(longCard.locator(".task-title")).toHaveText("T".repeat(255));
+    await expect(longCard.locator(".task-excerpt")).toContainText(
+      "<img src=x onerror=alert(1)>",
+    );
+    await capture(page, "m5-02-long-390-light");
+    await page.getByLabel("Tasks per page").selectOption("10");
+    const before = await root.query(
+      "SELECT COUNT(*) AS count FROM daily_test.tasks WHERE account_id = ? AND status = 'DONE'",
+      [owner],
+    );
+    expect(before[0][0].count).toBe(1);
+    await page.locator("#selectPage").click();
+    await expect(page.locator(".task-select:checked")).toHaveCount(10);
+    await expect(page.locator("#selectPage")).toHaveText("Uncheck all");
+    await expect(page.locator("#selectPage")).toBeFocused();
+    await capture(page, "m5-02-selected-390-light");
+    await page.locator("#selectPage").click();
+    await expect(page.locator(".task-select:checked")).toHaveCount(0);
+    await page.locator(".task-select").first().check();
+    await expect(page.locator(".task-select").first()).toBeFocused();
+    await page.getByRole("button", { name: "Next page" }).click();
+    await expect(page.locator(".task-card")).toHaveCount(2);
+    await expect(page.locator(".task-select:checked")).toHaveCount(0);
+    await page.getByRole("button", { name: "Previous page" }).click();
+    await page.locator(".task-select").first().check();
+    await page.locator("#search").fill("No matching card");
+    await expect(page.locator("#tasks")).toHaveText(
+      "No tasks match the current filters.",
+    );
+    await expect(page.locator("#selectPage")).toBeDisabled();
+    await expect(page.locator(".task-select:checked")).toHaveCount(0);
+    await capture(page, "m5-02-filtered-empty-390-light");
+    await page.locator("#search").fill("");
+    await expect(page.locator(".task-card")).toHaveCount(10);
+    await page.locator("#stats .filter-card", { hasText: "Completed" }).click();
+    await expect(page.locator(".task-card")).toHaveCount(1);
+    await expect(page.locator(".task-card .task-badge")).toContainText("Done");
+    await page.locator("#stats .filter-card", { hasText: "Completed" }).click();
+    await expect(page.locator(".task-card")).toHaveCount(10);
+    await page.locator("#filterToggle").click();
+    await expect(page.locator("#filterPopup")).toBeVisible();
+    await page.locator("#priorityFilter").selectOption("HIGH");
+    await page.locator("#applyFilters").click();
+    await expect(page.locator(".task-card")).toHaveCount(4);
+    await expect(page.locator("#activeFilters")).toContainText(
+      "Priority: High",
+    );
+    await page.locator("#filterToggle").click();
+    await page.locator("#resetFilters").click();
+    await expect(page.locator(".task-card")).toHaveCount(10);
+    await page.locator("#closeFilters").click();
+    await page.locator("#sortToggle").click();
+    await expect(page.locator("#sortPopup")).toBeVisible();
+    await page.locator("#sort").selectOption("title");
+    await expect(page.locator(".task-card")).toHaveCount(10);
+    await page.keyboard.press("Escape");
+    await page.locator("#overviewToggle").click();
+    await expect(page.locator("#stats")).toBeHidden();
+    await page.locator("#overviewToggle").click();
+    await expect(page.locator("#stats .filter-card")).toHaveCount(5);
+    await page.locator("#mobileMenu").click();
+    await expect(page.locator("#sidebar")).toBeVisible();
+    await page.locator("#mobileClose").click();
+    const after = await root.query(
+      "SELECT COUNT(*) AS count FROM daily_test.tasks WHERE account_id = ? AND status = 'DONE'",
+      [owner],
+    );
+    expect(after[0][0].count).toBe(1);
+    for (const theme of ["light", "dark"]) {
+      if (theme === "dark") {
+        await page.setViewportSize({ width: 390, height: 900 });
+        await page.locator("#mobileMenu").click();
+        await page.locator('#nav button[data-page="Settings"]').click();
+        await page.locator("#theme").click();
+        await page.locator("#mobileMenu").click();
+        await page.locator('#nav button[data-page="My Tasks"]').click();
+      }
+      for (const width of [320, 390, 700, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(page.locator(".task-card")).toHaveCount(10);
+        const metrics = await page.evaluate(() => {
+          const luminance = (color) => {
+            const parts = color
+              .match(/[\d.]+/g)
+              .slice(0, 3)
+              .map(Number);
+            const values = parts.map((value) => {
+              const channel = value / 255;
+              return channel <= 0.04045
+                ? channel / 12.92
+                : ((channel + 0.055) / 1.055) ** 2.4;
+            });
+            return values[0] * 0.2126 + values[1] * 0.7152 + values[2] * 0.0722;
+          };
+          const contrast = (foreground, background) => {
+            const a = luminance(foreground);
+            const b = luminance(background);
+            return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+          };
+          const card = getComputedStyle(document.querySelector(".task-card"));
+          const action = getComputedStyle(document.querySelector("#new"));
+          return {
+            overflow:
+              document.documentElement.scrollWidth -
+              document.documentElement.clientWidth,
+            columns: getComputedStyle(
+              document.querySelector(".task-grid"),
+            ).gridTemplateColumns.split(" ").length,
+            cardHeight: document
+              .querySelector(".task-card")
+              .getBoundingClientRect().height,
+            badgeSize: getComputedStyle(document.querySelector(".task-badge"))
+              .fontSize,
+            checkboxWidth: document
+              .querySelector(".task-select")
+              .getBoundingClientRect().width,
+            cardContrast: contrast(card.color, card.backgroundColor),
+            actionContrast: contrast(action.color, action.backgroundColor),
+          };
+        });
+        expect(metrics.overflow).toBeLessThanOrEqual(0);
+        expect(metrics.cardHeight).toBe(252);
+        expect(metrics.badgeSize).toBe("10px");
+        expect(metrics.checkboxWidth).toBe(16);
+        expect(metrics.cardContrast).toBeGreaterThanOrEqual(4.5);
+        expect(metrics.actionContrast).toBeGreaterThanOrEqual(4.5);
+        if (width === 320) expect(metrics.columns).toBe(1);
+        if (width === 390) expect(metrics.columns).toBe(2);
+        if (width <= 700)
+          await expect(page.locator("#overviewToggle")).toBeVisible();
+        else await expect(page.locator("#overviewToggle")).toBeHidden();
+        await capture(page, `m5-02-filled-${width}-${theme}`);
+      }
+    }
+    await page.clock.install();
+    let stampMode = "invalid";
+    await page.route("**/api/tasks?**", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      if (body.tasks?.length) {
+        body.tasks[0].updatedAt =
+          stampMode === "invalid"
+            ? "invalid"
+            : stampMode === "future"
+              ? new Date(Date.now() + 60000).toISOString()
+              : new Date(Date.now() - 59 * 60000).toISOString();
+      }
+      await route.fulfill({ response, json: body });
+    });
+    await page.reload();
+    await expect(page.locator(".task-modified time").first()).toHaveText(
+      "Modified date unavailable",
+    );
+    stampMode = "future";
+    await page.reload();
+    await expect(page.locator(".task-modified time").first()).toHaveText(
+      "Modified date unavailable",
+    );
+    stampMode = "relative";
+    await page.reload();
+    await expect(page.locator(".task-modified time").first()).toHaveText(
+      "Modified 59m ago",
+    );
+    await page.clock.fastForward(61000);
+    await expect(page.locator(".task-modified time").first()).toHaveText(
+      "Modified 1h ago",
+    );
+    await page.unrouteAll();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator(".task-select").first().check();
+    await root.query(
+      "UPDATE daily_test.sessions SET expires_at = DATE_SUB(CURRENT_TIMESTAMP(3), INTERVAL 1 SECOND) WHERE account_id = ?",
+      [owner],
+    );
+    await page.locator("#search").fill("Card");
+    await expect(page.locator("#welcome")).toBeVisible();
+    await expect(page.locator("#tasks")).toHaveText(
+      "No tasks match the current filters.",
+    );
   } finally {
     await context.close();
   }
