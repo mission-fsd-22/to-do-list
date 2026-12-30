@@ -16,6 +16,7 @@ body {
   --muted: #6c7067;
   --accent: #496b59;
   --accent-contrast: #fff;
+  --danger: #b34d4d;
   --scrim: #161b1766;
   --sidebar-width: 230px;
 }
@@ -28,6 +29,7 @@ body.dark {
   --muted: #aeb3a8;
   --accent: #71977e;
   --accent-contrast: #17231a;
+  --danger: #ef9999;
 }
 body.sidebar-collapsed {
   --sidebar-width: 64px;
@@ -64,7 +66,7 @@ small,
   color: var(--muted);
 }
 .danger {
-  color: #b34d4d;
+  color: var(--danger);
 }
 p {
   line-height: 1.6;
@@ -255,11 +257,7 @@ h1 {
   display: none;
 }
 #settings #clear {
-  color: #b34d4d;
-}
-body.dark #settings #clear,
-body.dark .danger {
-  color: #ef9999;
+  color: var(--danger);
 }
 .mobile-bar,
 #drawerBackdrop,

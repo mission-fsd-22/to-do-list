@@ -2,6 +2,7 @@
 import { createDailyUI } from "./daily.js";
 import { createTaskWorkspace } from "./task-client.js";
 import { requestJson } from "./json-transport.js";
+import { settingsResult, settingsResultKind } from "./settings-result.js";
 
 const messages = {
   validation_error: "Periksa kembali data yang diisi.",
@@ -24,13 +25,13 @@ function clearSession(error = null) {
   ui.setState({ view: "welcome", profile: null, error });
 }
 
-function applyProfile(next, settingsMessage = "") {
+function applyProfile(next, result = settingsResult()) {
   activeProfile = next;
   ui.setState({
     view: "workspace",
     profile: next,
     error: null,
-    settingsMessage,
+    settingsResult: result,
     date: new Date(),
   });
 }
@@ -63,7 +64,7 @@ async function settingsMutation(path, options, onSuccess) {
   if (pending || !activeProfile) return;
   pending = true;
   const current = generation;
-  ui.setState({ settingsMessage: "" });
+  ui.setState({ settingsResult: settingsResult() });
   try {
     const result = await requestJson(path, options);
     if (current !== generation) return;
@@ -73,10 +74,23 @@ async function settingsMutation(path, options, onSuccess) {
     } else if (result.ok) {
       await onSuccess(result.body);
     } else {
-      ui.setState({ settingsMessage: errorMessage(result) });
+      ui.setState({
+        settingsResult: settingsResult(
+          result.status === 400
+            ? settingsResultKind.VALIDATION_ERROR
+            : settingsResultKind.REQUEST_ERROR,
+          errorMessage(result),
+        ),
+      });
     }
   } catch {
-    if (current === generation) ui.setState({ settingsMessage: unavailable });
+    if (current === generation)
+      ui.setState({
+        settingsResult: settingsResult(
+          settingsResultKind.REQUEST_ERROR,
+          unavailable,
+        ),
+      });
   } finally {
     pending = false;
   }
@@ -130,12 +144,21 @@ ui = createDailyUI(document.querySelector("#app"), {
       } else {
         ui.setState({
           error: errorMessage(result),
-          settingsMessage: errorMessage(result),
+          settingsResult: settingsResult(
+            settingsResultKind.REQUEST_ERROR,
+            errorMessage(result),
+          ),
         });
       }
     } catch {
       if (current === generation)
-        ui.setState({ error: unavailable, settingsMessage: unavailable });
+        ui.setState({
+          error: unavailable,
+          settingsResult: settingsResult(
+            settingsResultKind.REQUEST_ERROR,
+            unavailable,
+          ),
+        });
     } finally {
       pending = false;
     }
@@ -145,7 +168,10 @@ ui = createDailyUI(document.querySelector("#app"), {
       "/api/profile",
       { method: "PATCH", body: JSON.stringify(body) },
       (next) => {
-        applyProfile(next, "Profile saved.");
+        applyProfile(
+          next,
+          settingsResult(settingsResultKind.PROFILE_SAVED, "Profile saved."),
+        );
         tasks.updateProfile(next);
       },
     ),
@@ -159,17 +185,24 @@ ui = createDailyUI(document.querySelector("#app"), {
         }),
       },
       (next) => {
-        applyProfile(next);
+        applyProfile(next, settingsResult(settingsResultKind.THEME_SAVED));
         tasks.updateProfile(next);
       },
     ),
   onDeleteAll: () =>
     settingsMutation("/api/tasks", { method: "DELETE" }, async () => {
       const refreshed = await tasks.clearAll();
+      if (!activeProfile) return;
       ui.setState({
-        settingsMessage: refreshed
-          ? "All tasks deleted."
-          : "Tasks were deleted, but the list could not be refreshed.",
+        settingsResult: refreshed
+          ? settingsResult(
+              settingsResultKind.DELETE_SUCCEEDED,
+              "All tasks deleted.",
+            )
+          : settingsResult(
+              settingsResultKind.REFRESH_ERROR,
+              "Tasks were deleted, but the list could not be refreshed.",
+            ),
       });
     }),
 });

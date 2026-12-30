@@ -1,4 +1,5 @@
 /* global document, matchMedia, window */
+import { settingsResult, settingsResultKind } from "./settings-result.js";
 const menuIcon =
   '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>';
 const closeIcon =
@@ -68,7 +69,7 @@ export function createDailyUI(root, actions = {}) {
     page: "My Tasks",
     profile: null,
     error: null,
-    settingsMessage: "",
+    settingsResult: settingsResult(),
     date: new Date(),
   };
 
@@ -111,14 +112,14 @@ export function createDailyUI(root, actions = {}) {
       get(id).hidden = id !== (signedOut ? visibleId : "welcome");
     }
     get("authError").textContent = state.error || "";
-    get("settingsMessage").textContent = state.settingsMessage || "";
+    get("settingsMessage").textContent = state.settingsResult.message;
     get("settingsMessage").classList.toggle(
       "danger",
-      Boolean(
-        state.settingsMessage &&
-        state.settingsMessage !== "Profile saved." &&
-        state.settingsMessage !== "All tasks deleted.",
-      ),
+      [
+        settingsResultKind.VALIDATION_ERROR,
+        settingsResultKind.REQUEST_ERROR,
+        settingsResultKind.REFRESH_ERROR,
+      ].includes(state.settingsResult.kind),
     );
     for (const button of get("nav").querySelectorAll("button")) {
       const active = button.dataset.page === state.page;
@@ -152,12 +153,12 @@ export function createDailyUI(root, actions = {}) {
   function setState(next) {
     const previousProfileId = state.profile?.id;
     if (next.profile === null)
-      next = { ...next, page: "My Tasks", settingsMessage: "" };
+      next = { ...next, page: "My Tasks", settingsResult: settingsResult() };
     state = { ...state, ...next };
     if (
       next.profile &&
       (next.profile.id !== previousProfileId ||
-        next.settingsMessage === "Profile saved.")
+        next.settingsResult?.kind === settingsResultKind.PROFILE_SAVED)
     ) {
       get("username").value = next.profile.name;
       get("job").value = next.profile.jobTitle;
@@ -230,7 +231,7 @@ export function createDailyUI(root, actions = {}) {
         get("username").value = state.profile.name;
         get("job").value = state.profile.jobTitle;
       }
-      setState({ page, settingsMessage: "" });
+      setState({ page, settingsResult: settingsResult() });
       closeDrawer(true);
     });
   get("settingsProfile").addEventListener("submit", (event) => {
@@ -238,10 +239,15 @@ export function createDailyUI(root, actions = {}) {
     const name = get("username").value.trim();
     const jobTitle = get("job").value.trim();
     if (!name || !jobTitle) {
-      setState({ settingsMessage: "Name and job title are required." });
+      setState({
+        settingsResult: settingsResult(
+          settingsResultKind.VALIDATION_ERROR,
+          "Name and job title are required.",
+        ),
+      });
       return;
     }
-    setState({ settingsMessage: "" });
+    setState({ settingsResult: settingsResult() });
     actions.onSaveProfile?.({ name, jobTitle });
   });
   get("theme").addEventListener("click", () => actions.onToggleTheme?.());

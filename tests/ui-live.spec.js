@@ -187,9 +187,11 @@ for (const viewport of [
       await reference.goto(`file:///${source.replaceAll("\\", "/")}`, {
         waitUntil: "domcontentloaded",
       });
-      await reference.evaluate(() =>
-        window.eval("enterAccount(db.users[0]);page='Settings';render()"),
-      );
+      await reference.evaluate((accountEmail) => {
+        window.eval(
+          `db.users[0].name='Settings Owner';db.users[0].jobTitle='Designer';db.users[0].email=${JSON.stringify(accountEmail)};enterAccount(db.users[0]);page='Settings';render()`,
+        );
+      }, email);
       if (viewport.name === "mobile") {
         await page.locator("#mobileMenu").click();
         await expect(page.locator("#mobileClose")).toBeFocused();
@@ -202,6 +204,10 @@ for (const viewport of [
       await expect(page.locator("#accountEmail")).toHaveText(email);
       await expect(page.locator("#username")).toHaveValue("Settings Owner");
       await expect(page.locator("#job")).toHaveValue("Designer");
+      await expect(page.locator("#clear")).toHaveCSS(
+        "color",
+        "rgb(179, 77, 77)",
+      );
       await capture(page, `settings-${viewport.name}-light`);
       await capture(reference, `settings-source-${viewport.name}-light`);
       page.once("dialog", (dialog) => dialog.accept());
@@ -228,6 +234,11 @@ for (const viewport of [
       await page.locator("#username").fill("  ");
       await page.locator("#saveProfile").click();
       await expect(page.locator("#settingsMessage")).toContainText("required");
+      await expect(page.locator("#settingsMessage")).toHaveCSS(
+        "color",
+        "rgb(179, 77, 77)",
+      );
+      await capture(page, `settings-${viewport.name}-light-validation`);
       await page.locator("#username").fill("Renamed Owner");
       await page.locator("#job").fill("Engineer");
       await page.locator("#saveProfile").click();
@@ -237,11 +248,24 @@ for (const viewport of [
       await expect(page.locator("#profile")).toContainText("Renamed Owner");
       await page.locator("#theme").click();
       await expect(page.locator("body")).toHaveClass(/dark/);
+      await expect(page.locator("#clear")).toHaveCSS(
+        "color",
+        "rgb(239, 153, 153)",
+      );
       await capture(page, `settings-${viewport.name}-dark`);
       await reference.evaluate(() =>
-        window.eval("db.preferences.theme='dark';render()"),
+        window.eval(
+          "db.users[0].name='Renamed Owner';db.users[0].jobTitle='Engineer';db.preferences.theme='dark';render()",
+        ),
       );
       await capture(reference, `settings-source-${viewport.name}-dark`);
+      await page.locator("#job").fill("  ");
+      await page.locator("#saveProfile").click();
+      await expect(page.locator("#settingsMessage")).toHaveCSS(
+        "color",
+        "rgb(239, 153, 153)",
+      );
+      await capture(page, `settings-${viewport.name}-dark-validation`);
       if (viewport.name === "mobile") await page.locator("#mobileMenu").click();
       await page.locator('#nav button[data-page="My Tasks"]').click();
       await capture(page, `settings-${viewport.name}-dark-empty-list`);
@@ -293,6 +317,103 @@ for (const viewport of [
     }
   });
 }
+
+test("Settings result kinds preserve UI policy when success copy changes", async ({
+  browser,
+}) => {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  const email = "settings-copy@example.test";
+  await page.route("**/account-client.js", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.text())
+      .replace('"Profile saved."', '"Account details updated."')
+      .replace('"All tasks deleted."', '"Task list cleared."');
+    await route.fulfill({ response, body });
+  });
+  try {
+    await register(page, "Copy Owner", email, "Designer");
+    await login(page, email);
+    await page.locator('#nav button[data-page="Settings"]').click();
+    await page.locator("#username").fill("Updated Owner");
+    await page.locator("#saveProfile").click();
+    await expect(page.locator("#settingsMessage")).toHaveText(
+      "Account details updated.",
+    );
+    await expect(page.locator("#settingsMessage")).not.toHaveClass(/danger/);
+    await expect(page.locator("#username")).toHaveValue("Updated Owner");
+    await page.locator("#theme").click();
+    await expect(page.locator("body")).toHaveClass(/dark/);
+    await expect(page.locator("#settingsMessage")).toBeEmpty();
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.locator("#clear").click();
+    await expect(page.locator("#settingsMessage")).toHaveText(
+      "Task list cleared.",
+    );
+    await expect(page.locator("#settingsMessage")).not.toHaveClass(/danger/);
+  } finally {
+    await page.close();
+    await removeDiscoveryFixtures([email]);
+  }
+});
+
+test("Settings distinguishes server validation and a failed list refresh after Delete All", async ({
+  browser,
+}) => {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  const email = "settings-refresh@example.test";
+  try {
+    await register(page, "Refresh Owner", email, "Designer");
+    await login(page, email);
+    await page.locator("#new").click();
+    await page.locator("#task-editor-title").fill("Refresh task");
+    await page.locator("#task-editor-priority").selectOption("LOW");
+    await page.locator(".task-editor-dialog button[type=submit]").click();
+    await expect(page.locator(".tasktitle")).toHaveText("Refresh task");
+    await page.locator('#nav button[data-page="Settings"]').click();
+
+    const validationResponse = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/profile") &&
+        response.request().method() === "PATCH",
+    );
+    await page.locator("#username").fill("X".repeat(161));
+    await page.locator("#saveProfile").click();
+    expect((await validationResponse).status()).toBe(400);
+    await expect(page.locator("#settingsMessage")).toHaveText(
+      "Periksa kembali data yang diisi.",
+    );
+    await expect(page.locator("#settingsMessage")).toHaveClass(/danger/);
+    await expect(page.locator("#profile")).toContainText("Refresh Owner");
+
+    await page.route("**/api/tasks?**", (route) =>
+      route.fulfill({ status: 503, json: { error: "service_unavailable" } }),
+    );
+    const deleteResponse = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/tasks" &&
+        response.request().method() === "DELETE",
+    );
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.locator("#clear").click();
+    expect((await deleteResponse).status()).toBe(204);
+    await expect(page.locator("#settingsMessage")).toHaveText(
+      "Tasks were deleted, but the list could not be refreshed.",
+    );
+    await expect(page.locator("#settingsMessage")).toHaveClass(/danger/);
+    const [rows] = await root.query(
+      "SELECT COUNT(*) AS count FROM daily_test.tasks t JOIN daily_test.accounts a ON a.id=t.account_id WHERE a.email_normalized=?",
+      [email],
+    );
+    expect(rows[0].count).toBe(0);
+  } finally {
+    await page.close();
+    await removeDiscoveryFixtures([email]);
+  }
+});
 
 test("Settings cancel, database failures, account isolation and logout use live sessions", async ({
   browser,
