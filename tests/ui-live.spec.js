@@ -1856,6 +1856,10 @@ test("M5-02-01 live compact dates match the card study", async ({
             const due = element
               .querySelector(".task-dates > :last-child")
               .getBoundingClientRect();
+            const badges = [
+              ...element.querySelectorAll(".task-badges > *"),
+            ].map((badge) => badge.getBoundingClientRect());
+            const checkbox = box(".task-select");
             return {
               cardHeight: cardBox.height,
               within:
@@ -1874,6 +1878,12 @@ test("M5-02-01 live compact dates match the card study", async ({
                   ".task-dates > :not(.task-date-arrow)",
                 ),
               ].every((part) => part.scrollWidth <= part.clientWidth),
+              badgeGaps: badges
+                .slice(1)
+                .map((badge, index) => badge.left - badges[index].right),
+              badgesFit:
+                badges[0].left >= checkbox.right + 4 &&
+                badges.at(-1).right <= cardBox.right - 12,
             };
           }),
         );
@@ -1884,6 +1894,10 @@ test("M5-02-01 live compact dates match the card study", async ({
           expect(item.horizontal).toBe(true);
           expect(item.centered).toBe(true);
           expect(item.textFits).toBe(true);
+          expect(
+            item.badgeGaps.every((gap) => gap >= (width > 700 ? 6 : 4) - 0.1),
+          ).toBe(true);
+          expect(item.badgesFit).toBe(true);
         }
         await capture(page, `m5-02-01-live-${width}-${theme}`);
         await capture(preview, `m5-02-01-study-${width}-${theme}`);

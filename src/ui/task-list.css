@@ -67,7 +67,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 1px;
+  gap: 4px;
   min-width: 0;
   white-space: nowrap;
 }
@@ -163,6 +163,11 @@
 }
 .task-modified time {
   white-space: nowrap;
+}
+@media (min-width: 701px) {
+  .task-badges {
+    gap: 6px;
+  }
 }
 @media (max-width: 700px) {
   .task-grid {
