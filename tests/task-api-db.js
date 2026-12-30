@@ -1190,6 +1190,172 @@ try {
     afterDelete.map((row) => [String(row.account_id), row.count]),
     [[bob.id, 1]],
   );
+
+  const selectedTodo = await api("/api/tasks", {
+    method: "POST",
+    cookie: alice.cookie,
+    body: { ...draft, title: "Selected todo" },
+  });
+  const selectedDone = await api("/api/tasks", {
+    method: "POST",
+    cookie: alice.cookie,
+    body: { ...draft, title: "Selected done", status: "DONE" },
+  });
+  const foreignTask = (await api("/api/tasks", { cookie: bob.cookie })).body
+    .tasks[0];
+  const missingId = "999999999";
+  const selected = [
+    selectedTodo.body.id,
+    selectedDone.body.id,
+    foreignTask.id,
+    missingId,
+  ];
+  const selectedAction = (path, ids, options = {}) =>
+    api(path, {
+      method: "POST",
+      cookie: alice.cookie,
+      body: { ids, accountId: bob.id },
+      ...options,
+    });
+  const donePath = "/api/tasks/selected/done";
+  for (const path of [donePath, "/delete"]) {
+    assert.deepEqual(await selectedAction(path, [missingId]), {
+      status: 200,
+      body: { changedCount: 0, skippedCount: 1 },
+      cookie: null,
+    });
+    for (const ids of [
+      [],
+      ["0"],
+      [selectedTodo.body.id, selectedTodo.body.id],
+      ["01", "1"],
+      ["18446744073709551616"],
+      [1.5],
+      [null],
+      "1",
+      Array.from({ length: 51 }, (_, index) => String(100000 + index)),
+    ]) {
+      assert.deepEqual(await selectedAction(path, ids), {
+        status: 400,
+        body: { error: "validation_error", field: "ids" },
+        cookie: null,
+      });
+    }
+    assert.equal(
+      (await selectedAction(path, selected, { cookie: undefined })).status,
+      401,
+    );
+    assert.equal(
+      (
+        await selectedAction(path, selected, {
+          cookie: "daily_session=invalid",
+        })
+      ).status,
+      401,
+    );
+    assert.equal(
+      (await selectedAction(path, selected, { origin: "http://evil.test" }))
+        .status,
+      403,
+    );
+    const noType = await fetch(base + path, {
+      method: "POST",
+      headers: { origin: base, cookie: alice.cookie },
+      body: JSON.stringify({ ids: selected }),
+    });
+    assert.equal(noType.status, 415);
+  }
+  await root.query(
+    "UPDATE daily_task_api.tasks SET updated_at = '2020-01-01 00:00:00.000' WHERE id = ?",
+    [selectedTodo.body.id],
+  );
+  const fifty = [
+    selectedTodo.body.id,
+    ...Array.from({ length: 49 }, (_, index) => String(100000 + index)),
+  ];
+  assert.deepEqual((await selectedAction(donePath, fifty)).body, {
+    changedCount: 1,
+    skippedCount: 49,
+  });
+  const [transition] = await root.query(
+    "SELECT status, completed_at, modified_by_account_id, updated_at FROM daily_task_api.tasks WHERE id = ?",
+    [selectedTodo.body.id],
+  );
+  assert.equal(transition[0].status, "DONE");
+  assert.ok(transition[0].completed_at);
+  assert.equal(String(transition[0].modified_by_account_id), alice.id);
+  assert.ok(transition[0].updated_at > new Date("2020-01-01T00:00:00Z"));
+  assert.deepEqual((await selectedAction(donePath, selected)).body, {
+    changedCount: 0,
+    skippedCount: 4,
+  });
+  assert.deepEqual((await selectedAction(donePath, selected)).body, {
+    changedCount: 0,
+    skippedCount: 4,
+  });
+  const [unchangedTransition] = await root.query(
+    "SELECT completed_at, updated_at FROM daily_task_api.tasks WHERE id = ?",
+    [selectedTodo.body.id],
+  );
+  assert.deepEqual(
+    unchangedTransition,
+    transition.map(({ completed_at, updated_at }) => ({
+      completed_at,
+      updated_at,
+    })),
+  );
+  const faultTodo = await api("/api/tasks", {
+    method: "POST",
+    cookie: alice.cookie,
+    body: { ...draft, title: "Fault todo" },
+  });
+  await root.query(
+    "CREATE TRIGGER daily_task_api.fail_selected_update BEFORE UPDATE ON daily_task_api.tasks FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test failure'",
+  );
+  assert.deepEqual(await selectedAction(donePath, [faultTodo.body.id]), {
+    status: 503,
+    body: { error: "service_unavailable" },
+    cookie: null,
+  });
+  await root.query("DROP TRIGGER daily_task_api.fail_selected_update");
+  assert.equal((await storedStatus(faultTodo.body.id)).status, "TODO");
+  await root.query(
+    "CREATE TRIGGER daily_task_api.fail_selected_delete BEFORE DELETE ON daily_task_api.tasks FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test failure'",
+  );
+  assert.deepEqual(await selectedAction("/delete", [faultTodo.body.id]), {
+    status: 503,
+    body: { error: "service_unavailable" },
+    cookie: null,
+  });
+  await root.query("DROP TRIGGER daily_task_api.fail_selected_delete");
+  const fiftyDelete = await api("/api/tasks", {
+    method: "POST",
+    cookie: alice.cookie,
+    body: { ...draft, title: "Fifty delete" },
+  });
+  assert.deepEqual(
+    (await selectedAction("/delete", [fiftyDelete.body.id, ...fifty.slice(1)]))
+      .body,
+    { changedCount: 1, skippedCount: 49 },
+  );
+  assert.deepEqual(
+    (await selectedAction("/delete", [...selected, faultTodo.body.id])).body,
+    {
+      changedCount: 3,
+      skippedCount: 2,
+    },
+  );
+  assert.deepEqual(
+    (await selectedAction("/delete", [...selected, faultTodo.body.id])).body,
+    {
+      changedCount: 0,
+      skippedCount: 5,
+    },
+  );
+  assert.equal(
+    (await api(`/api/tasks/${foreignTask.id}`, { cookie: bob.cookie })).status,
+    200,
+  );
   console.log(
     "Settings API: profile/theme persistence, validation, session isolation, Delete All TODO/DONE/empty, CSRF and DB faults passed",
   );
@@ -1198,6 +1364,9 @@ try {
   );
   console.log(
     "Task API: empty, CRUD/Delta, PUT/PATCH transition matrix, two-account isolation, invalid matrix, 404, CSRF, faulted writes passed",
+  );
+  console.log(
+    "Selected mutations: 1/50/51 bounds, two-account ownership, TODO/DONE, repeat, invalid/auth/origin/media failures and DB faults passed",
   );
 } finally {
   if (server) await new Promise((resolve) => server.close(resolve));

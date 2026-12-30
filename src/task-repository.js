@@ -281,3 +281,29 @@ export function deleteAllTasks(pool, accountId) {
     ]);
   });
 }
+
+export function deleteSelectedTasks(pool, accountId, ids) {
+  return mutate(pool, async (connection) => {
+    const placeholders = ids.map(() => "?").join(", ");
+    const [result] = await connection.execute(
+      `DELETE FROM tasks WHERE account_id = ? AND id IN (${placeholders})`,
+      [accountId, ...ids],
+    );
+    const changedCount = result.affectedRows;
+    return { changedCount, skippedCount: ids.length - changedCount };
+  });
+}
+
+export function setSelectedTasksDone(pool, accountId, ids) {
+  return mutate(pool, async (connection) => {
+    const placeholders = ids.map(() => "?").join(", ");
+    const [result] = await connection.execute(
+      `UPDATE tasks SET status = 'DONE', completed_at = CURRENT_TIMESTAMP(3),
+       modified_by_account_id = ?, updated_at = CURRENT_TIMESTAMP(3)
+       WHERE account_id = ? AND id IN (${placeholders}) AND status = 'TODO'`,
+      [accountId, accountId, ...ids],
+    );
+    const changedCount = result.affectedRows;
+    return { changedCount, skippedCount: ids.length - changedCount };
+  });
+}

@@ -15,10 +15,12 @@ import {
 import {
   createTask,
   deleteAllTasks,
+  deleteSelectedTasks,
   deleteTask,
   getTask,
   listTasks,
   setTaskStatus,
+  setSelectedTasksDone,
   updateTask,
 } from "./task-repository.js";
 import {
@@ -182,6 +184,29 @@ export function createApp(pool, { cookieSecure = false } = {}) {
     return value;
   }
 
+  function selectedTaskIds(body) {
+    const values = body?.ids;
+    if (!Array.isArray(values) || values.length < 1 || values.length > 50) {
+      throw new TaskValidationError("ids");
+    }
+    const ids = values.map((value) => {
+      const string =
+        typeof value === "number" && Number.isSafeInteger(value)
+          ? String(value)
+          : value;
+      if (
+        typeof string !== "string" ||
+        !/^[1-9]\d*$/.test(string) ||
+        BigInt(string) > 18446744073709551615n
+      ) {
+        throw new TaskValidationError("ids");
+      }
+      return BigInt(string).toString();
+    });
+    if (new Set(ids).size !== ids.length) throw new TaskValidationError("ids");
+    return ids;
+  }
+
   async function taskRequest(request, response, action) {
     const profile = await profileForRequest(request, response);
     if (!profile) return;
@@ -215,6 +240,22 @@ export function createApp(pool, { cookieSecure = false } = {}) {
     taskRequest(request, response, async (accountId) => {
       await deleteAllTasks(pool, accountId);
       response.status(204).end();
+    }),
+  );
+  app.post("/delete", sameOrigin, (request, response) =>
+    taskRequest(request, response, async (accountId) => {
+      const ids = selectedTaskIds(request.body);
+      response
+        .status(200)
+        .json(await deleteSelectedTasks(pool, accountId, ids));
+    }),
+  );
+  app.post("/api/tasks/selected/done", sameOrigin, (request, response) =>
+    taskRequest(request, response, async (accountId) => {
+      const ids = selectedTaskIds(request.body);
+      response
+        .status(200)
+        .json(await setSelectedTasksDone(pool, accountId, ids));
     }),
   );
   app.get("/api/tasks/:id", (request, response) =>
