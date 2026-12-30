@@ -32,6 +32,35 @@ function overdue(task) {
   return task.status === "TODO" && task.dueDate && task.dueDate < localDay();
 }
 
+function cardDate(value, role, showYear) {
+  const missing = node("span", "—");
+  missing.setAttribute("aria-label", `No ${role.toLowerCase()} date`);
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+    return missing;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(year, month - 1, day);
+  if (
+    year < 1000 ||
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  )
+    return missing;
+  const monthShort = new Intl.DateTimeFormat("en-GB", {
+    month: "short",
+  }).format(date);
+  const monthLong = new Intl.DateTimeFormat("en-GB", {
+    month: "long",
+  }).format(date);
+  const time = node(
+    "time",
+    `${String(day).padStart(2, "0")} ${monthShort}${showYear ? ` ${year}` : ""}`,
+  );
+  time.dateTime = value;
+  time.setAttribute("aria-label", `${role} date ${day} ${monthLong} ${year}`);
+  return time;
+}
+
 export function createTaskList(host, onSelectionChange = () => {}) {
   let tasks = [];
   let selected = new Set();
@@ -102,17 +131,26 @@ export function createTaskList(host, onSelectionChange = () => {}) {
       if (task.status === "DONE") title.classList.add("done-title");
       const details = node("p", excerpt(task.content), "task-excerpt");
       const dates = node("div", undefined, "task-dates");
+      const startYear = Number(task.startDate?.slice(0, 4));
+      const dueYear = Number(task.dueDate?.slice(0, 4));
+      const showYear =
+        (startYear && dueYear && startYear !== dueYear) ||
+        (startYear && startYear !== new Date().getFullYear()) ||
+        (dueYear && dueYear !== new Date().getFullYear());
       dates.append(
-        node("span", task.startDate || "—"),
+        cardDate(task.startDate, "Start", showYear),
         node("span", "→", "task-date-arrow"),
-        node("span", task.dueDate || "—"),
+        cardDate(task.dueDate, "Due", showYear),
       );
+      dates
+        .querySelector(".task-date-arrow")
+        .setAttribute("aria-hidden", "true");
       const modified = node("div", undefined, "task-modified");
       const time = node("time", modifiedLabel(task.updatedAt));
       if (Number.isFinite(Date.parse(task.updatedAt)))
         time.dateTime = task.updatedAt;
       modified.append(time);
-      card.append(top, title, details, dates, modified);
+      card.append(top, dates, title, details, modified);
       grid.append(card);
     }
     host.append(grid);

@@ -1731,3 +1731,184 @@ test("M5-02 live cards, visible selection and responsive source regions", async 
     await context.close();
   }
 });
+
+test("M5-02-01 live compact dates match the card study", async ({
+  browser,
+}) => {
+  test.setTimeout(120000);
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 900 },
+    timezoneId: "America/Los_Angeles",
+  });
+  const page = await context.newPage();
+  const preview = await browser.newPage({
+    viewport: { width: 390, height: 900 },
+  });
+  const email = "m5-card-dates@example.test";
+  const content = (text) =>
+    JSON.stringify({
+      format: "quill-delta",
+      version: 1,
+      data: { ops: [{ insert: `${text}\n` }] },
+    });
+  try {
+    await register(page, "Date Owner", email, "Designer");
+    await login(page, email);
+    await expect(page.locator("#tasks")).toHaveText(
+      "No tasks match the current filters.",
+    );
+    const [accounts] = await root.query(
+      "SELECT id FROM daily_test.accounts WHERE email_normalized = ?",
+      [email],
+    );
+    const owner = accounts[0].id;
+    const rows = [
+      [
+        "Prepare presentation",
+        "2026-12-28",
+        "2026-12-29",
+        "Finish the opening slides.",
+      ],
+      [
+        "Grocery list for the weekend",
+        "2026-12-30",
+        "2027-01-02",
+        "Bread and fresh vegetables.",
+      ],
+      ["Plan spring trip", null, null, "Compare travel dates."],
+      ["Organize files", "2027-01-02", null, "Sort the shared folder."],
+      ["Due only", null, "2026-12-29", "Review the deadline."],
+    ].map(([title, start, due, description]) => [
+      owner,
+      owner,
+      title,
+      "MEDIUM",
+      "TODO",
+      start,
+      due,
+      content(description),
+    ]);
+    await root.query(
+      "INSERT INTO daily_test.tasks (account_id, modified_by_account_id, title, priority, status, start_date, due_date, content) VALUES ?",
+      [rows],
+    );
+    await page.clock.setFixedTime(new Date("2026-12-31T12:00:00Z"));
+    await page.reload();
+    await expect(page.locator(".task-card")).toHaveCount(5);
+    const card = (title) =>
+      page.locator(".task-card", {
+        has: page.locator(".task-title", { hasText: title }),
+      });
+    const dateRow = (title) => card(title).locator(".task-dates");
+    await expect(dateRow("Prepare presentation")).toHaveText("28 Dec→29 Dec");
+    await expect(dateRow("Grocery list for the weekend")).toHaveText(
+      "30 Dec 2026→02 Jan 2027",
+    );
+    await expect(dateRow("Plan spring trip")).toHaveText("—→—");
+    await expect(dateRow("Organize files")).toHaveText("02 Jan 2027→—");
+    await expect(dateRow("Due only")).toHaveText("—→29 Dec");
+    await expect(
+      dateRow("Prepare presentation").locator("time").first(),
+    ).toHaveAttribute("aria-label", "Start date 28 December 2026");
+    await expect(
+      dateRow("Prepare presentation").locator("time").last(),
+    ).toHaveAttribute("aria-label", "Due date 29 December 2026");
+    await expect(
+      dateRow("Grocery list for the weekend").locator("time").last(),
+    ).toHaveAttribute("datetime", "2027-01-02");
+    await expect(
+      dateRow("Plan spring trip").locator("span").first(),
+    ).toHaveAttribute("aria-label", "No start date");
+    await expect(
+      dateRow("Plan spring trip").locator("span").last(),
+    ).toHaveAttribute("aria-label", "No due date");
+    await page.locator(".task-select").first().check();
+    await expect(page.locator(".task-select:checked")).toHaveCount(1);
+    await expect(dateRow("Prepare presentation")).toHaveText("28 Dec→29 Dec");
+    await preview.goto(
+      `file:///${resolve(".atlas/card-preview/m5-list-route-preview.html").replaceAll("\\", "/")}`,
+    );
+    for (const theme of ["light", "dark"]) {
+      if (theme === "dark") {
+        await page.setViewportSize({ width: 390, height: 900 });
+        await page.locator("#mobileMenu").click();
+        await page.locator('#nav button[data-page="Settings"]').click();
+        await page.locator("#theme").click();
+        await page.locator("#mobileMenu").click();
+        await page.locator('#nav button[data-page="My Tasks"]').click();
+        await preview
+          .locator("body")
+          .evaluate((body) => body.classList.add("dark"));
+      }
+      for (const width of [320, 390, 700, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        await preview.setViewportSize({ width, height: 900 });
+        const layout = await page.locator(".task-card").evaluateAll((cards) =>
+          cards.map((element) => {
+            const box = (selector) =>
+              element.querySelector(selector).getBoundingClientRect();
+            const cardBox = element.getBoundingClientRect();
+            const dates = box(".task-dates");
+            const start = element
+              .querySelector(".task-dates > :first-child")
+              .getBoundingClientRect();
+            const arrow = box(".task-date-arrow");
+            const due = element
+              .querySelector(".task-dates > :last-child")
+              .getBoundingClientRect();
+            return {
+              cardHeight: cardBox.height,
+              within:
+                dates.left >= cardBox.left && dates.right <= cardBox.right,
+              vertical:
+                dates.top >= box(".task-card-top").bottom &&
+                dates.bottom <= box(".task-title").top,
+              horizontal: start.right <= arrow.left && arrow.right <= due.left,
+              centered:
+                Math.abs(
+                  (arrow.left + arrow.right) / 2 -
+                    (dates.left + dates.right) / 2,
+                ) < 1,
+              textFits: [
+                ...element.querySelectorAll(
+                  ".task-dates > :not(.task-date-arrow)",
+                ),
+              ].every((part) => part.scrollWidth <= part.clientWidth),
+            };
+          }),
+        );
+        for (const item of layout) {
+          expect(item.cardHeight).toBe(252);
+          expect(item.within).toBe(true);
+          expect(item.vertical).toBe(true);
+          expect(item.horizontal).toBe(true);
+          expect(item.centered).toBe(true);
+          expect(item.textFits).toBe(true);
+        }
+        await capture(page, `m5-02-01-live-${width}-${theme}`);
+        await capture(preview, `m5-02-01-study-${width}-${theme}`);
+      }
+    }
+    await page.locator("#search").fill("No matching task");
+    await expect(page.locator("#tasks")).toHaveText(
+      "No tasks match the current filters.",
+    );
+    await page.locator("#search").fill("");
+    await expect(page.locator(".task-card")).toHaveCount(5);
+    await page.route("**/api/tasks?**", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.tasks.find(
+        (task) => task.title === "Prepare presentation",
+      ).startDate = "2026-02-30";
+      await route.fulfill({ response, json: body });
+    });
+    await page.reload();
+    await expect(
+      dateRow("Prepare presentation").locator("span").first(),
+    ).toHaveAttribute("aria-label", "No start date");
+  } finally {
+    await context.close();
+    await preview.close();
+  }
+});
