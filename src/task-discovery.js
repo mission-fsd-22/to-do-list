@@ -1,4 +1,5 @@
 import { TaskValidationError } from "./task-contract.js";
+import { discoveryField } from "./task-discovery-fields.js";
 
 const allowed = new Set([
   "localDay",
@@ -23,23 +24,6 @@ const views = new Set([
   "Completed",
   "Overdue",
 ]);
-const dateFields = new Set([
-  "startDate",
-  "dueDate",
-  "createdAt",
-  "modifiedAt",
-  "completedAt",
-]);
-const sorts = new Set([
-  "modifiedAt",
-  "createdAt",
-  "startDate",
-  "dueDate",
-  "completedAt",
-  "title",
-  "priority",
-]);
-
 function calendarDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [year, month, day] = value.split("-").map(Number);
@@ -83,7 +67,9 @@ export function validateDiscoveryQuery(originalUrl) {
   if (priority && !["LOW", "MEDIUM", "HIGH"].includes(priority))
     throw new TaskValidationError("priority");
   const dateField = params.has("dateField") ? get("dateField") : "startDate";
-  if (!dateFields.has(dateField)) throw new TaskValidationError("dateField");
+  const field = discoveryField(dateField);
+  if (!field || !["date", "timestamp"].includes(field.kind))
+    throw new TaskValidationError("dateField");
   const from = get("from");
   const to = get("to");
   if (from && !calendarDate(from)) throw new TaskValidationError("from");
@@ -91,7 +77,7 @@ export function validateDiscoveryQuery(originalUrl) {
   if (from && to && from > to) throw new TaskValidationError("to");
   const fromInstant = get("fromInstant");
   const toExclusive = get("toExclusive");
-  const timestampField = dateField.endsWith("At");
+  const timestampField = field.kind === "timestamp";
   if (
     timestampField
       ? Boolean(from) !== params.has("fromInstant")
@@ -114,7 +100,7 @@ export function validateDiscoveryQuery(originalUrl) {
     throw new TaskValidationError("toExclusive");
   }
   const sort = params.has("sort") ? get("sort") : "modifiedAt";
-  if (!sorts.has(sort)) throw new TaskValidationError("sort");
+  if (!discoveryField(sort)?.sortable) throw new TaskValidationError("sort");
   const order = params.has("order") ? get("order") : "desc";
   if (!["asc", "desc"].includes(order)) throw new TaskValidationError("order");
   const page = params.has("page") ? positiveInteger(get("page"), "page") : 1;

@@ -1,3 +1,5 @@
+import { discoveryField } from "./task-discovery-fields.js";
+
 const taskColumns = `
   t.id, t.title, t.priority, t.status,
   DATE_FORMAT(t.start_date, '%Y-%m-%d') AS startDate,
@@ -76,19 +78,6 @@ const viewPredicates = {
   Completed: "t.status = 'DONE'",
   Overdue: "t.status = 'TODO' AND t.due_date < ?",
 };
-const dateColumns = {
-  startDate: "t.start_date",
-  dueDate: "t.due_date",
-  createdAt: "t.created_at",
-  modifiedAt: "t.updated_at",
-  completedAt: "t.completed_at",
-};
-const sortColumns = {
-  ...dateColumns,
-  title: "t.title",
-  priority: "FIELD(t.priority, 'LOW', 'MEDIUM', 'HIGH')",
-};
-
 function viewParameters(view, day) {
   if (view === "Today" || view === "Upcoming") return [day, day];
   if (view === "Overdue") return [day];
@@ -97,6 +86,7 @@ function viewParameters(view, day) {
 
 function filteredPredicate(accountId, criteria) {
   const parts = ["t.account_id = ?", `(${viewPredicates[criteria.view]})`];
+  const dateField = discoveryField(criteria.dateField);
   const values = [
     accountId,
     ...viewParameters(criteria.view, criteria.localDay),
@@ -112,17 +102,17 @@ function filteredPredicate(accountId, criteria) {
     values.push(criteria.priority);
   }
   if (criteria.from) {
-    parts.push(`${dateColumns[criteria.dateField]} >= ?`);
+    parts.push(`${dateField.column} >= ?`);
     values.push(
-      criteria.dateField.endsWith("At") ? criteria.fromInstant : criteria.from,
+      dateField.kind === "timestamp" ? criteria.fromInstant : criteria.from,
     );
   }
   if (criteria.to) {
     parts.push(
-      `${dateColumns[criteria.dateField]} ${criteria.dateField.endsWith("At") ? "<" : "<="} ?`,
+      `${dateField.column} ${dateField.kind === "timestamp" ? "<" : "<="} ?`,
     );
     values.push(
-      criteria.dateField.endsWith("At") ? criteria.toExclusive : criteria.to,
+      dateField.kind === "timestamp" ? criteria.toExclusive : criteria.to,
     );
   }
   return { sql: parts.join(" AND "), values };
@@ -164,7 +154,7 @@ async function discover(connection, accountId, criteria) {
       criteria.page,
       Math.max(1, Math.ceil(total / criteria.pageSize)),
     );
-    const column = sortColumns[criteria.sort];
+    const column = discoveryField(criteria.sort).column;
     const direction = criteria.order.toUpperCase();
     const [rows] = await connection.execute(
       `SELECT ${taskColumns} ${taskFrom} WHERE ${predicate.sql}
