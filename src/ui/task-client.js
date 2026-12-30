@@ -201,6 +201,15 @@ export function createTaskWorkspace(root, { onSessionLost }) {
       discovery.reset();
       void reload();
     },
+    updateProfile(next) {
+      profile = next;
+    },
+    async clearAll() {
+      reloadGeneration++;
+      list.clear();
+      discovery.reset();
+      return reload();
+    },
     reset,
   };
 }

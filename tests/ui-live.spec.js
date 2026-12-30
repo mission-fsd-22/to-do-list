@@ -166,6 +166,246 @@ test.afterAll(async () => {
     });
 });
 
+for (const viewport of [
+  { name: "desktop", width: 1440, height: 900 },
+  { name: "mobile", width: 390, height: 844 },
+]) {
+  test(`Settings profile, theme, source comparison and delete all ${viewport.name}`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width: viewport.width, height: viewport.height },
+    });
+    const page = await context.newPage();
+    const email = `settings-${viewport.name}@example.test`;
+    const reference = await browser.newPage({
+      viewport: { width: viewport.width, height: viewport.height },
+    });
+    try {
+      await register(page, "Settings Owner", email, "Designer");
+      await login(page, email);
+      await reference.goto(`file:///${source.replaceAll("\\", "/")}`, {
+        waitUntil: "domcontentloaded",
+      });
+      await reference.evaluate(() =>
+        window.eval("enterAccount(db.users[0]);page='Settings';render()"),
+      );
+      if (viewport.name === "mobile") {
+        await page.locator("#mobileMenu").click();
+        await expect(page.locator("#mobileClose")).toBeFocused();
+      }
+      await page.locator('#nav button[data-page="Settings"]').click();
+      await expect(page.locator("#heading")).toHaveText("Settings");
+      await expect(page.locator("#new")).toBeHidden();
+      await expect(page.locator("#workspace")).toBeHidden();
+      await expect(page.locator("#settings")).toBeVisible();
+      await expect(page.locator("#accountEmail")).toHaveText(email);
+      await expect(page.locator("#username")).toHaveValue("Settings Owner");
+      await expect(page.locator("#job")).toHaveValue("Designer");
+      await capture(page, `settings-${viewport.name}-light`);
+      await capture(reference, `settings-source-${viewport.name}-light`);
+      page.once("dialog", (dialog) => dialog.accept());
+      await page.locator("#clear").click();
+      await expect(page.locator("#settingsMessage")).toHaveText(
+        "All tasks deleted.",
+      );
+      await expect(page.locator("#clear")).toBeFocused();
+      if (viewport.name === "mobile") await page.locator("#mobileMenu").click();
+      await page.locator('#nav button[data-page="My Tasks"]').click();
+      await capture(page, `settings-${viewport.name}-light-empty-list`);
+      await page.locator("#new").click();
+      await capture(page, `settings-${viewport.name}-light-editor`);
+      await page.locator("#task-editor-title").fill("Light task");
+      await page.locator("#task-editor-priority").selectOption("LOW");
+      await page.locator(".task-editor-dialog button[type=submit]").click();
+      await expect(page.locator(".tag.LOW")).toBeVisible();
+      await capture(page, `settings-${viewport.name}-light-filled-list`);
+      await page.getByRole("button", { name: "Delete Light task" }).click();
+      await capture(page, `settings-${viewport.name}-light-dialog`);
+      await page.locator('.task-delete-dialog button[value="cancel"]').click();
+      if (viewport.name === "mobile") await page.locator("#mobileMenu").click();
+      await page.locator('#nav button[data-page="Settings"]').click();
+      await page.locator("#username").fill("  ");
+      await page.locator("#saveProfile").click();
+      await expect(page.locator("#settingsMessage")).toContainText("required");
+      await page.locator("#username").fill("Renamed Owner");
+      await page.locator("#job").fill("Engineer");
+      await page.locator("#saveProfile").click();
+      await expect(page.locator("#settingsMessage")).toHaveText(
+        "Profile saved.",
+      );
+      await expect(page.locator("#profile")).toContainText("Renamed Owner");
+      await page.locator("#theme").click();
+      await expect(page.locator("body")).toHaveClass(/dark/);
+      await capture(page, `settings-${viewport.name}-dark`);
+      await reference.evaluate(() =>
+        window.eval("db.preferences.theme='dark';render()"),
+      );
+      await capture(reference, `settings-source-${viewport.name}-dark`);
+      if (viewport.name === "mobile") await page.locator("#mobileMenu").click();
+      await page.locator('#nav button[data-page="My Tasks"]').click();
+      await capture(page, `settings-${viewport.name}-dark-empty-list`);
+      await page.locator("#new").click();
+      await capture(page, `settings-${viewport.name}-dark-editor`);
+      await page.locator("#task-editor-title").fill("Theme task");
+      await page.locator("#task-editor-priority").selectOption("HIGH");
+      await page.locator(".task-editor-dialog button[type=submit]").click();
+      await expect(page.locator(".tag.HIGH")).toBeVisible();
+      await capture(page, `settings-${viewport.name}-dark-filled-list`);
+      await page.getByRole("button", { name: "Delete Theme task" }).click();
+      await capture(page, `settings-${viewport.name}-dark-dialog`);
+      await page.locator('.task-delete-dialog button[value="cancel"]').click();
+      await expect(
+        page.locator(".tasktitle", { hasText: "Theme task" }),
+      ).toBeVisible();
+      await page.reload();
+      await expect(page.locator("body")).toHaveClass(/dark/);
+      await expect(page.locator("#profile")).toContainText("Renamed Owner");
+      if (viewport.name === "mobile") await page.locator("#mobileMenu").click();
+      await page.locator('#nav button[data-page="Settings"]').click();
+      await expect(page.locator("#username")).toHaveValue("Renamed Owner");
+      await expect(page.locator("#job")).toHaveValue("Engineer");
+      const [saved] = await root.query(
+        "SELECT name, job_title, theme FROM daily_test.accounts WHERE email_normalized = ?",
+        [email],
+      );
+      expect(saved[0]).toMatchObject({
+        name: "Renamed Owner",
+        job_title: "Engineer",
+        theme: "dark",
+      });
+      page.once("dialog", async (dialog) => {
+        expect(dialog.message()).toBe("Permanently delete all tasks?");
+        await dialog.accept();
+      });
+      await page.locator("#clear").click();
+      await expect(page.locator("#settingsMessage")).toHaveText(
+        "All tasks deleted.",
+      );
+      if (viewport.name === "mobile") await page.locator("#mobileMenu").click();
+      await page.locator('#nav button[data-page="My Tasks"]').click();
+      await expect(page.locator("#pager")).toContainText("0 tasks");
+      await expect(page.locator("#tasks")).toContainText("No tasks match");
+    } finally {
+      await reference.close();
+      await context.close();
+      await removeDiscoveryFixtures([email]);
+    }
+  });
+}
+
+test("Settings cancel, database failures, account isolation and logout use live sessions", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+  });
+  const page = await context.newPage();
+  const alice = "settings-alice@example.test";
+  const bob = "settings-bob@example.test";
+  async function addTask(title, done = false) {
+    await page.locator("#new").click();
+    await page.locator("#task-editor-title").fill(title);
+    await page.locator("#task-editor-priority").selectOption("LOW");
+    await page.locator(".task-editor-dialog button[type=submit]").click();
+    await expect(page.locator(".tasktitle", { hasText: title })).toBeVisible();
+    if (done)
+      await page.getByRole("checkbox", { name: `Complete ${title}` }).click();
+  }
+  try {
+    await register(page, "Alice", alice, "Designer");
+    await login(page, alice);
+    await addTask("Alice todo");
+    await addTask("Alice done", true);
+    await expect(page.locator("#pager")).toContainText("2 tasks");
+    await page.locator('#nav button[data-page="Settings"]').click();
+    await page.locator("#theme").click();
+    await expect(page.locator("body")).toHaveClass(/dark/);
+    const cancelRequest = page
+      .waitForRequest(
+        (request) =>
+          request.method() === "DELETE" &&
+          new URL(request.url()).pathname === "/api/tasks",
+        { timeout: 1000 },
+      )
+      .then(() => true)
+      .catch(() => false);
+    page.once("dialog", (dialog) => dialog.dismiss());
+    await page.locator("#clear").click();
+    await expect(page.locator("#clear")).toBeFocused();
+    expect(await cancelRequest).toBe(false);
+    await page.locator('#nav button[data-page="My Tasks"]').click();
+    await expect(page.locator("#pager")).toContainText("2 tasks");
+    await page.locator('#nav button[data-page="Settings"]').click();
+    await root.query(
+      "CREATE TRIGGER daily_test.fail_settings_profile BEFORE UPDATE ON daily_test.accounts FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test failure'",
+    );
+    await page.locator("#username").fill("Failed name");
+    await page.locator("#saveProfile").click();
+    await expect(page.locator("#settingsMessage")).toContainText(
+      "tidak tersedia",
+    );
+    await expect(page.locator("#profile")).toContainText("Alice");
+    await root.query("DROP TRIGGER daily_test.fail_settings_profile");
+    await root.query(
+      "CREATE TRIGGER daily_test.fail_settings_clear BEFORE DELETE ON daily_test.tasks FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test failure'",
+    );
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.locator("#clear").click();
+    await expect(page.locator("#settingsMessage")).toContainText(
+      "tidak tersedia",
+    );
+    await root.query("DROP TRIGGER daily_test.fail_settings_clear");
+    const [before] = await root.query(
+      "SELECT COUNT(*) AS count FROM daily_test.tasks t JOIN daily_test.accounts a ON a.id=t.account_id WHERE a.email_normalized=?",
+      [alice],
+    );
+    expect(before[0].count).toBe(2);
+    await page.locator("#settingsLogout").click();
+    await expect(page.locator("#welcome")).toBeVisible();
+    await expect(page.locator("body")).not.toHaveClass(/dark/);
+    await expect(page.locator("#profile")).toBeEmpty();
+    await register(page, "Bob", bob, "Writer");
+    await login(page, bob);
+    await expect(page.locator("body")).not.toHaveClass(/dark/);
+    await addTask("Bob task");
+    await page.locator('#nav button[data-page="Settings"]').click();
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.locator("#clear").click();
+    await expect(page.locator("#settingsMessage")).toHaveText(
+      "All tasks deleted.",
+    );
+    const [rows] = await root.query(
+      "SELECT a.email_normalized, COUNT(t.id) AS count FROM daily_test.accounts a LEFT JOIN daily_test.tasks t ON t.account_id=a.id WHERE a.email_normalized IN (?,?) GROUP BY a.email_normalized ORDER BY a.email_normalized",
+      [alice, bob],
+    );
+    expect(rows.map((row) => [row.email_normalized, row.count])).toEqual([
+      [alice, 2],
+      [bob, 0],
+    ]);
+    await page.locator("#settingsLogout").click();
+    await page.locator("#goLogin").click();
+    await login(page, alice);
+    await expect(page.locator("#pager")).toContainText("2 tasks");
+    await expect(page.locator("#profile")).toContainText("Alice");
+    await expect(page.locator("body")).toHaveClass(/dark/);
+    await root.query(
+      "UPDATE daily_test.sessions s JOIN daily_test.accounts a ON a.id=s.account_id SET s.revoked_at=CURRENT_TIMESTAMP(3) WHERE a.email_normalized=?",
+      [alice],
+    );
+    await page.locator('#nav button[data-page="Settings"]').click();
+    await page.locator("#theme").click();
+    await expect(page.locator("#welcome")).toBeVisible();
+    await expect(page.locator("body")).not.toHaveClass(/dark/);
+    await expect(page.locator("#profile")).toBeEmpty();
+  } finally {
+    await root.query("DROP TRIGGER IF EXISTS daily_test.fail_settings_profile");
+    await root.query("DROP TRIGGER IF EXISTS daily_test.fail_settings_clear");
+    await context.close();
+    await removeDiscoveryFixtures([alice, bob]);
+  }
+});
+
 test("discovery cards, criteria, paging and account reset use the live API", async ({
   browser,
 }) => {
@@ -602,7 +842,10 @@ for (const viewport of [
       await expect(page.locator("#tasks")).toHaveText(
         "No tasks match the current filters.",
       );
-      await expect(page.getByText("Settings")).toHaveCount(0);
+      await expect(
+        page.locator('#nav button[data-page="Settings"]'),
+      ).toHaveCount(1);
+      await expect(page.locator("#settings")).toBeHidden();
       await expect(page.locator("#new")).toBeVisible();
       await expect(page.locator("#date")).toHaveText(
         await page.evaluate(() =>

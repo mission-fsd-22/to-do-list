@@ -527,7 +527,10 @@ for (const viewport of [
         "No tasks match the current filters.",
       );
       await expect(page.locator("#new")).toBeVisible();
-      await expect(page.getByText("Settings")).toHaveCount(0);
+      await expect(
+        page.locator('#nav button[data-page="Settings"]'),
+      ).toHaveCount(1);
+      await expect(page.locator("#settings")).toBeHidden();
       await capture(page, `current-${viewport.name}-workspace`);
       if (viewport.name === "mobile") {
         const menu = page.getByRole("button", { name: "Open menu" });

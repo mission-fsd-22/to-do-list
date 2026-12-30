@@ -15,8 +15,19 @@ body {
   --text: #30332e;
   --muted: #6c7067;
   --accent: #496b59;
+  --accent-contrast: #fff;
   --scrim: #161b1766;
   --sidebar-width: 230px;
+}
+body.dark {
+  --bg: #262824;
+  --side: #20221f;
+  --surface: #30332e;
+  --line: #454941;
+  --text: #e8e8df;
+  --muted: #aeb3a8;
+  --accent: #71977e;
+  --accent-contrast: #17231a;
 }
 body.sidebar-collapsed {
   --sidebar-width: 64px;
@@ -38,7 +49,7 @@ button:hover {
 }
 .primary {
   background: var(--accent);
-  color: white;
+  color: var(--accent-contrast);
   border-color: transparent;
 }
 input {
@@ -208,6 +219,47 @@ h1 {
   padding: 40px;
   text-align: center;
   color: var(--muted);
+}
+[hidden] {
+  display: none !important;
+}
+#settings {
+  margin-top: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 16px;
+}
+#settings h2 {
+  font-size: 18px;
+  margin: 16px 0;
+}
+#settings h2:not(:first-child) {
+  margin-top: 16px;
+}
+#settingsProfile {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+#settingsProfile input {
+  width: min(100%, 180px);
+}
+#settingsProfile button {
+  margin-top: 8px;
+}
+#settingsMessage {
+  margin: 8px 0;
+}
+#settingsMessage:empty {
+  display: none;
+}
+#settings #clear {
+  color: #b34d4d;
+}
+body.dark #settings #clear,
+body.dark .danger {
+  color: #ef9999;
 }
 .mobile-bar,
 #drawerBackdrop,

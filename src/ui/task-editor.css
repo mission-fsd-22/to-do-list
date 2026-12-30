@@ -79,7 +79,7 @@
 }
 #task-editor-ribbon button.ql-active {
   background: var(--accent);
-  color: white;
+  color: var(--accent-contrast);
 }
 #task-editor-ribbon button:hover {
   color: var(--accent);

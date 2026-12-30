@@ -16,6 +16,24 @@ let pending = false;
 let generation = 0;
 let ui;
 let tasks;
+let activeProfile = null;
+
+function clearSession(error = null) {
+  activeProfile = null;
+  tasks.reset();
+  ui.setState({ view: "welcome", profile: null, error });
+}
+
+function applyProfile(next, settingsMessage = "") {
+  activeProfile = next;
+  ui.setState({
+    view: "workspace",
+    profile: next,
+    error: null,
+    settingsMessage,
+    date: new Date(),
+  });
+}
 
 function errorMessage(result) {
   return messages[result?.body?.error] || unavailable;
@@ -27,25 +45,40 @@ async function profile() {
     const result = await requestJson("/api/profile");
     if (current !== generation) return;
     if (result.ok) {
-      ui.setState({
-        view: "workspace",
-        profile: result.body,
-        error: null,
-        date: new Date(),
-      });
+      applyProfile(result.body);
       tasks.setProfile(result.body);
     } else if (result.status === 401) {
-      tasks.reset();
-      ui.setState({ view: "welcome", profile: null, error: null });
+      clearSession();
     } else {
-      tasks.reset();
-      ui.setState({ view: "welcome", profile: null, error: unavailable });
+      clearSession(unavailable);
     }
   } catch {
     if (current === generation) {
-      tasks.reset();
-      ui.setState({ view: "welcome", profile: null, error: unavailable });
+      clearSession(unavailable);
     }
+  }
+}
+
+async function settingsMutation(path, options, onSuccess) {
+  if (pending || !activeProfile) return;
+  pending = true;
+  const current = generation;
+  ui.setState({ settingsMessage: "" });
+  try {
+    const result = await requestJson(path, options);
+    if (current !== generation) return;
+    if (result.status === 401) {
+      generation++;
+      clearSession("Sesi berakhir. Silakan masuk kembali.");
+    } else if (result.ok) {
+      await onSuccess(result.body);
+    } else {
+      ui.setState({ settingsMessage: errorMessage(result) });
+    }
+  } catch {
+    if (current === generation) ui.setState({ settingsMessage: unavailable });
+  } finally {
+    pending = false;
   }
 }
 
@@ -71,6 +104,7 @@ async function submit(path, body, onSuccess) {
 ui = createDailyUI(document.querySelector("#app"), {
   onSelectView: () => {
     generation++;
+    activeProfile = null;
     tasks?.reset();
   },
   onSubmitRegister: (body) =>
@@ -92,26 +126,57 @@ ui = createDailyUI(document.querySelector("#app"), {
       });
       if (current !== generation) return;
       if (result.ok || result.status === 401) {
-        tasks.reset();
-        ui.setState({ view: "welcome", profile: null, error: null });
+        clearSession();
       } else {
-        ui.setState({ error: errorMessage(result) });
+        ui.setState({
+          error: errorMessage(result),
+          settingsMessage: errorMessage(result),
+        });
       }
     } catch {
-      if (current === generation) ui.setState({ error: unavailable });
+      if (current === generation)
+        ui.setState({ error: unavailable, settingsMessage: unavailable });
     } finally {
       pending = false;
     }
   },
+  onSaveProfile: (body) =>
+    settingsMutation(
+      "/api/profile",
+      { method: "PATCH", body: JSON.stringify(body) },
+      (next) => {
+        applyProfile(next, "Profile saved.");
+        tasks.updateProfile(next);
+      },
+    ),
+  onToggleTheme: () =>
+    settingsMutation(
+      "/api/profile/theme",
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          theme: activeProfile.theme === "dark" ? "light" : "dark",
+        }),
+      },
+      (next) => {
+        applyProfile(next);
+        tasks.updateProfile(next);
+      },
+    ),
+  onDeleteAll: () =>
+    settingsMutation("/api/tasks", { method: "DELETE" }, async () => {
+      const refreshed = await tasks.clearAll();
+      ui.setState({
+        settingsMessage: refreshed
+          ? "All tasks deleted."
+          : "Tasks were deleted, but the list could not be refreshed.",
+      });
+    }),
 });
 tasks = createTaskWorkspace(document.querySelector("#app"), {
   onSessionLost: () => {
     generation++;
-    ui.setState({
-      view: "welcome",
-      profile: null,
-      error: "Sesi berakhir. Silakan masuk kembali.",
-    });
+    clearSession("Sesi berakhir. Silakan masuk kembali.");
   },
 });
 
