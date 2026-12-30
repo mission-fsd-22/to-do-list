@@ -10,7 +10,7 @@ try {
       version VARCHAR(100) NOT NULL PRIMARY KEY,
       applied_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
     ) ENGINE=InnoDB`);
-    for (const version of ["001_accounts", "002_tasks"]) {
+    for (const version of ["001_accounts", "002_tasks", "003_account_theme"]) {
       const [existing] = await pool.execute(
         "SELECT version FROM schema_migrations WHERE version = ?",
         [version],

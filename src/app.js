@@ -1,6 +1,11 @@
 import express from "express";
 import { fileURLToPath } from "node:url";
 import { probeDb } from "./db.js";
+import {
+  AccountValidationError,
+  validateProfileChange,
+  validateThemeChange,
+} from "./account-contract.js";
 import { validateDiscoveryQuery } from "./task-discovery.js";
 import {
   TaskValidationError,
@@ -9,6 +14,7 @@ import {
 } from "./task-contract.js";
 import {
   createTask,
+  deleteAllTasks,
   deleteTask,
   getTask,
   listTasks,
@@ -28,6 +34,8 @@ import {
 } from "./auth.js";
 import {
   createAccount,
+  changeProfile,
+  changeTheme,
   findCredentials,
   createSession,
   findSessionProfile,
@@ -136,6 +144,35 @@ export function createApp(pool, { cookieSecure = false } = {}) {
     if (profile) response.status(200).json(profile);
   });
 
+  async function profileMutation(request, response, validate, write) {
+    const profile = await profileForRequest(request, response);
+    if (!profile) return;
+    try {
+      const value = validate(request.body);
+      response.status(200).json(await write(profile.id, value));
+    } catch (error) {
+      if (error instanceof AccountValidationError) {
+        response.status(400).json({
+          error: "validation_error",
+          field: error.field,
+        });
+      } else {
+        response.status(503).json({ error: "service_unavailable" });
+      }
+    }
+  }
+
+  app.patch("/api/profile", sameOrigin, (request, response) =>
+    profileMutation(request, response, validateProfileChange, (id, value) =>
+      changeProfile(pool, id, value),
+    ),
+  );
+  app.patch("/api/profile/theme", sameOrigin, (request, response) =>
+    profileMutation(request, response, validateThemeChange, (id, value) =>
+      changeTheme(pool, id, value),
+    ),
+  );
+
   function taskId(request, response) {
     const value = request.params.id;
     if (!/^[1-9]\d*$/.test(value) || BigInt(value) > 18446744073709551615n) {
@@ -172,6 +209,12 @@ export function createApp(pool, { cookieSecure = false } = {}) {
       const criteria = validateDiscoveryQuery(request.originalUrl);
       const result = await listTasks(pool, accountId, criteria);
       response.status(200).json(criteria ? result : { tasks: result });
+    }),
+  );
+  app.delete("/api/tasks", sameOrigin, (request, response) =>
+    taskRequest(request, response, async (accountId) => {
+      await deleteAllTasks(pool, accountId);
+      response.status(204).end();
     }),
   );
   app.get("/api/tasks/:id", (request, response) =>

@@ -926,6 +926,233 @@ try {
     (await api("/api/tasks", { cookie: bob.cookie })).body.tasks.length,
     1,
   );
+  const initialProfile = await api("/api/profile", { cookie: alice.cookie });
+  assert.equal(initialProfile.body.theme, "light");
+  assert.equal(initialProfile.body.id, alice.id);
+  assert.equal((await api("/api/profile")).status, 401);
+  assert.equal(
+    (await api("/api/profile", { cookie: bob.cookie })).body.name,
+    "Bob",
+  );
+  const changedProfile = await api("/api/profile", {
+    method: "PATCH",
+    cookie: alice.cookie,
+    body: {
+      name: "  New Alice  ",
+      jobTitle: "  Engineer  ",
+      accountId: bob.id,
+    },
+  });
+  assert.equal(changedProfile.status, 200);
+  assert.equal(changedProfile.body.name, "New Alice");
+  assert.equal(changedProfile.body.jobTitle, "Engineer");
+  assert.equal(changedProfile.body.email, initialProfile.body.email);
+  assert.equal(changedProfile.body.id, alice.id);
+  const changedTheme = await api("/api/profile/theme", {
+    method: "PATCH",
+    cookie: alice.cookie,
+    body: { theme: "dark", accountId: bob.id },
+  });
+  assert.equal(changedTheme.status, 200);
+  assert.equal(changedTheme.body.theme, "dark");
+  assert.equal(
+    (await api("/api/profile", { cookie: alice.cookie })).body.theme,
+    "dark",
+  );
+  const newLogin = await api("/api/sessions", {
+    method: "POST",
+    body: { email: "alice@example.test", password: "A long test password 123" },
+  });
+  assert.equal(newLogin.status, 201);
+  assert.equal(
+    (await api("/api/profile", { cookie: newLogin.cookie.split(";")[0] })).body
+      .theme,
+    "dark",
+  );
+  const [profileRows] = await root.query(
+    "SELECT id, name, job_title, theme FROM daily_task_api.accounts WHERE id IN (?, ?) ORDER BY id",
+    [alice.id, bob.id],
+  );
+  assert.deepEqual(
+    profileRows.map((row) => [row.name, row.job_title, row.theme]),
+    [
+      ["New Alice", "Engineer", "dark"],
+      ["Bob", "", "light"],
+    ],
+  );
+  for (const [path, body, field] of [
+    ["/api/profile", { name: " ", jobTitle: "Engineer" }, "name"],
+    ["/api/profile", { name: "Alice", jobTitle: " " }, "jobTitle"],
+    ["/api/profile", { name: "x".repeat(161), jobTitle: "Engineer" }, "name"],
+    ["/api/profile", { name: "Alice", jobTitle: "x".repeat(161) }, "jobTitle"],
+    ["/api/profile/theme", { theme: "system" }, "theme"],
+    ["/api/profile/theme", { theme: null }, "theme"],
+  ]) {
+    const result = await api(path, {
+      method: "PATCH",
+      cookie: alice.cookie,
+      body,
+    });
+    assert.equal(result.status, 400);
+    assert.equal(result.body.field, field);
+  }
+  for (const path of ["/api/profile", "/api/profile/theme"]) {
+    assert.equal(
+      (
+        await api(path, {
+          method: "PATCH",
+          body: {},
+          cookie: alice.cookie,
+          origin: "http://evil.test",
+        })
+      ).status,
+      403,
+    );
+    assert.equal((await api(path, { method: "PATCH", body: {} })).status, 401);
+  }
+  assert.equal(
+    (
+      await fetch(base + "/api/profile", {
+        method: "PATCH",
+        headers: { origin: base, cookie: alice.cookie },
+        body: JSON.stringify({ name: "Alice", jobTitle: "Engineer" }),
+      })
+    ).status,
+    415,
+  );
+  assert.equal(
+    (
+      await api("/api/profile/theme", {
+        method: "PATCH",
+        cookie: alice.cookie,
+        raw: "{",
+      })
+    ).status,
+    400,
+  );
+  await root.query(
+    "CREATE TRIGGER daily_task_api.fail_profile_update BEFORE UPDATE ON daily_task_api.accounts FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test failure'",
+  );
+  assert.equal(
+    (
+      await api("/api/profile", {
+        method: "PATCH",
+        cookie: alice.cookie,
+        body: { name: "Failed", jobTitle: "Role" },
+      })
+    ).status,
+    503,
+  );
+  assert.equal(
+    (
+      await api("/api/profile/theme", {
+        method: "PATCH",
+        cookie: alice.cookie,
+        body: { theme: "light" },
+      })
+    ).status,
+    503,
+  );
+  await root.query("DROP TRIGGER daily_task_api.fail_profile_update");
+  assert.equal(
+    (await api("/api/profile", { cookie: alice.cookie })).body.theme,
+    "dark",
+  );
+  assert.equal(
+    (await api("/api/profile", { cookie: alice.cookie })).body.name,
+    "New Alice",
+  );
+  assert.equal(
+    (
+      await api("/api/tasks", {
+        method: "DELETE",
+        cookie: alice.cookie,
+        origin: "http://evil.test",
+      })
+    ).status,
+    403,
+  );
+  assert.equal((await api("/api/tasks", { method: "DELETE" })).status, 401);
+  const todo = await api("/api/tasks", {
+    method: "POST",
+    cookie: alice.cookie,
+    body: draft,
+  });
+  const finishedForDelete = await api("/api/tasks", {
+    method: "POST",
+    cookie: alice.cookie,
+    body: { ...draft, title: "Finished", status: "DONE" },
+  });
+  assert.equal(todo.status, 201);
+  assert.equal(finishedForDelete.status, 201);
+  const [beforeDelete] = await root.query(
+    "SELECT status, COUNT(*) AS count FROM daily_task_api.tasks WHERE account_id = ? GROUP BY status",
+    [alice.id],
+  );
+  assert.deepEqual(beforeDelete.map((row) => [row.status, row.count]).sort(), [
+    ["DONE", 1],
+    ["TODO", 2],
+  ]);
+  await root.query(
+    "CREATE TRIGGER daily_task_api.fail_delete_all BEFORE DELETE ON daily_task_api.tasks FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test failure'",
+  );
+  assert.equal(
+    (await api("/api/tasks", { method: "DELETE", cookie: alice.cookie }))
+      .status,
+    503,
+  );
+  await root.query("DROP TRIGGER daily_task_api.fail_delete_all");
+  assert.equal(
+    (await api("/api/tasks", { cookie: alice.cookie })).body.tasks.length,
+    3,
+  );
+  assert.equal(
+    (
+      await api(`/api/tasks?accountId=${bob.id}`, {
+        method: "DELETE",
+        cookie: alice.cookie,
+        body: { accountId: bob.id },
+      })
+    ).status,
+    204,
+  );
+  assert.equal(
+    (await api("/api/tasks", { method: "DELETE", cookie: alice.cookie }))
+      .status,
+    204,
+  );
+  assert.equal(
+    (await api("/api/tasks", { cookie: alice.cookie })).body.tasks.length,
+    0,
+  );
+  const clearedDiscovery = await api(
+    "/api/tasks?localDay=2026-12-30&view=All",
+    {
+      cookie: alice.cookie,
+    },
+  );
+  assert.equal(clearedDiscovery.status, 200);
+  assert.equal(clearedDiscovery.body.total, 0);
+  assert.equal(clearedDiscovery.body.tasks.length, 0);
+  assert.equal(
+    (await api("/api/profile", { cookie: alice.cookie })).body.theme,
+    "dark",
+  );
+  assert.equal(
+    (await api("/api/tasks", { cookie: bob.cookie })).body.tasks.length,
+    1,
+  );
+  const [afterDelete] = await root.query(
+    "SELECT account_id, COUNT(*) AS count FROM daily_task_api.tasks WHERE account_id IN (?, ?) GROUP BY account_id",
+    [alice.id, bob.id],
+  );
+  assert.deepEqual(
+    afterDelete.map((row) => [String(row.account_id), row.count]),
+    [[bob.id, 1]],
+  );
+  console.log(
+    "Settings API: profile/theme persistence, validation, session isolation, Delete All TODO/DONE/empty, CSRF and DB faults passed",
+  );
   console.log(
     "Discovery API: two-device views/counts, two-account isolation, literal search, date/DST bounds, invalid criteria, 53-row paging, sort/null/tie, concurrent snapshot, empty/first-use and read fault passed",
   );

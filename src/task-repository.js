@@ -273,3 +273,11 @@ export function deleteTask(pool, id, accountId) {
     return result.affectedRows === 1;
   });
 }
+
+export function deleteAllTasks(pool, accountId) {
+  return mutate(pool, async (connection) => {
+    await connection.execute("DELETE FROM tasks WHERE account_id = ?", [
+      accountId,
+    ]);
+  });
+}

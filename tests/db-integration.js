@@ -306,7 +306,9 @@ try {
     readAlice.status !== 200 ||
     readAlice.body.id !== registered.body.id ||
     readBob.body.id !== second.body.id ||
-    Object.keys(readAlice.body).sort().join(",") !== "email,id,jobTitle,name" ||
+    Object.keys(readAlice.body).sort().join(",") !==
+      "email,id,jobTitle,name,theme" ||
+    readAlice.body.theme !== "light" ||
     JSON.stringify(readAlice.body).includes("password")
   )
     throw new Error("Profile ownership failed");

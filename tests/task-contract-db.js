@@ -204,14 +204,14 @@ try {
   );
   assert.deepEqual(
     ledger.map((row) => row.version),
-    ["001_accounts", "002_tasks"],
+    ["001_accounts", "002_tasks", "003_account_theme"],
   );
   const [empty] = await root.query(
     "SELECT COUNT(*) AS count FROM daily_empty.tasks",
   );
   assert.equal(empty[0].count, 0);
   console.log(
-    "Schema: 12 approved columns/types/nullability; PK, two account FKs, owner/update/id index; ledger=001,002; tasks=0",
+    "Schema: 12 approved task columns/types/nullability; PK, two account FKs, owner/update/id index; ledger=001,002,003; tasks=0",
   );
 
   await root.query(`CREATE TABLE daily_upgrade.schema_migrations (
@@ -244,6 +244,10 @@ try {
     [preserved[0].accounts, preserved[0].sessions, preserved[0].tasks],
     [1, 1, 0],
   );
+  const [upgradedTheme] = await root.query(
+    "SELECT theme FROM daily_upgrade.accounts WHERE email_normalized = 'existing@example.test'",
+  );
+  assert.equal(upgradedTheme[0].theme, "light");
   console.log(
     "Upgrade: existing account/session preserved; no task seed; repeat migration unchanged",
   );
