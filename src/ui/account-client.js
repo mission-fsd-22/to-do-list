@@ -19,6 +19,10 @@ let ui;
 let tasks;
 let activeProfile = null;
 
+export function getTaskSelection() {
+  return tasks.getSelection();
+}
+
 function clearSession(error = null) {
   activeProfile = null;
   tasks.reset();

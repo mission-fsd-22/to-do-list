@@ -1410,6 +1410,22 @@ test("duplicate, invalid and expired sessions, and database outage stay signed o
 test("M5-02 live cards, visible selection and responsive source regions", async ({
   browser,
 }) => {
+  async function expectSelection(page) {
+    const cards = await page.locator(".task-card").evaluateAll((elements) =>
+      elements.map((card) => ({
+        id: card.dataset.taskId,
+        checked: card.querySelector(".task-select").checked,
+      })),
+    );
+    const selection = await page.evaluate(async () =>
+      (await import("/account-client.js")).getTaskSelection(),
+    );
+    expect(selection.visibleTaskIds).toEqual(cards.map((card) => card.id));
+    expect(selection.selectedTaskIds).toEqual(
+      cards.filter((card) => card.checked).map((card) => card.id),
+    );
+    return selection;
+  }
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
   });
@@ -1423,6 +1439,11 @@ test("M5-02 live cards, visible selection and responsive source regions", async 
     );
     await expect(page.locator("#selectPage")).toBeDisabled();
     await expect(page.locator("#pager")).toContainText("0 tasks");
+    expect(await expectSelection(page)).toMatchObject({
+      visibleTaskIds: [],
+      selectedTaskIds: [],
+      page: 1,
+    });
     await capture(page, "m5-02-empty-390-light");
     const [accounts] = await root.query(
       "SELECT id FROM daily_test.accounts WHERE email_normalized = ?",
@@ -1498,29 +1519,53 @@ test("M5-02 live cards, visible selection and responsive source regions", async 
     expect(before[0][0].count).toBe(1);
     await page.locator("#selectPage").click();
     await expect(page.locator(".task-select:checked")).toHaveCount(10);
+    const firstPage = await expectSelection(page);
+    expect(firstPage.visibleTaskIds).toHaveLength(10);
+    expect(firstPage.selectedTaskIds).toEqual(firstPage.visibleTaskIds);
     await expect(page.locator("#selectPage")).toHaveText("Uncheck all");
     await expect(page.locator("#selectPage")).toBeFocused();
     await capture(page, "m5-02-selected-390-light");
     await page.locator("#selectPage").click();
     await expect(page.locator(".task-select:checked")).toHaveCount(0);
+    expect((await expectSelection(page)).selectedTaskIds).toEqual([]);
     await page.locator(".task-select").first().check();
+    expect((await expectSelection(page)).selectedTaskIds).toEqual([
+      firstPage.visibleTaskIds[0],
+    ]);
     await expect(page.locator(".task-select").first()).toBeFocused();
     await page.getByRole("button", { name: "Next page" }).click();
     await expect(page.locator(".task-card")).toHaveCount(2);
     await expect(page.locator(".task-select:checked")).toHaveCount(0);
+    const secondPage = await expectSelection(page);
+    expect(secondPage.page).toBe(2);
+    expect(secondPage.visibleTaskIds).toHaveLength(2);
+    expect(secondPage.visibleTaskIds).not.toEqual(firstPage.visibleTaskIds);
+    expect(secondPage.selectedTaskIds).toEqual([]);
     await page.getByRole("button", { name: "Previous page" }).click();
+    await expect(page.locator(".task-card")).toHaveCount(10);
+    expect((await expectSelection(page)).selectedTaskIds).toEqual([]);
     await page.locator(".task-select").first().check();
+    expect((await expectSelection(page)).selectedTaskIds).toEqual([
+      firstPage.visibleTaskIds[0],
+    ]);
     await page.locator("#search").fill("No matching card");
     await expect(page.locator("#tasks")).toHaveText(
       "No tasks match the current filters.",
     );
     await expect(page.locator("#selectPage")).toBeDisabled();
     await expect(page.locator(".task-select:checked")).toHaveCount(0);
+    const filteredEmpty = await expectSelection(page);
+    expect(filteredEmpty.visibleTaskIds).toEqual([]);
+    expect(filteredEmpty.selectedTaskIds).toEqual([]);
+    expect(filteredEmpty.queryIdentity).not.toBe(firstPage.queryIdentity);
     await capture(page, "m5-02-filtered-empty-390-light");
     await page.locator("#search").fill("");
     await expect(page.locator(".task-card")).toHaveCount(10);
     await page.locator("#stats .filter-card", { hasText: "Completed" }).click();
     await expect(page.locator(".task-card")).toHaveCount(1);
+    const completed = await expectSelection(page);
+    expect(completed.visibleTaskIds).toHaveLength(1);
+    expect(completed.selectedTaskIds).toEqual([]);
     await expect(page.locator(".task-card .task-badge")).toContainText("Done");
     await page.locator("#stats .filter-card", { hasText: "Completed" }).click();
     await expect(page.locator(".task-card")).toHaveCount(10);
@@ -1678,6 +1723,10 @@ test("M5-02 live cards, visible selection and responsive source regions", async 
     await expect(page.locator("#tasks")).toHaveText(
       "No tasks match the current filters.",
     );
+    expect(await expectSelection(page)).toMatchObject({
+      visibleTaskIds: [],
+      selectedTaskIds: [],
+    });
   } finally {
     await context.close();
   }
