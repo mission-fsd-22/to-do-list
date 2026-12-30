@@ -8,6 +8,7 @@ import net from "node:net";
 import mysql from "mysql2/promise";
 import { createApp } from "../src/app.js";
 import { createDb } from "../src/db.js";
+import { changeProfile } from "../src/account-repository.js";
 
 const mysqld =
   process.env.DAILY_MYSQLD_PATH ||
@@ -980,6 +981,45 @@ try {
       ["Bob", "", "light"],
     ],
   );
+  await assert.rejects(
+    changeProfile(pool, "999999999", { name: "Missing", jobTitle: "Role" }),
+    { message: "Account missing" },
+  );
+  const [afterMissingProfile] = await root.query(
+    "SELECT id, name, job_title, theme FROM daily_task_api.accounts WHERE id IN (?, ?) ORDER BY id",
+    [alice.id, bob.id],
+  );
+  assert.deepEqual(afterMissingProfile, profileRows);
+  const readFailure = new Error("profile read failed after update");
+  const faultedPool = {
+    async getConnection() {
+      const connection = await pool.getConnection();
+      return {
+        beginTransaction: () => connection.beginTransaction(),
+        async execute(sql, values) {
+          if (sql.startsWith("SELECT id, email_normalized AS email"))
+            throw readFailure;
+          return connection.execute(sql, values);
+        },
+        commit: () => connection.commit(),
+        rollback: () => connection.rollback(),
+        destroy: () => connection.destroy(),
+        release: () => connection.release(),
+      };
+    },
+  };
+  await assert.rejects(
+    changeProfile(faultedPool, alice.id, {
+      name: "Rolled back",
+      jobTitle: "Role",
+    }),
+    (error) => error === readFailure,
+  );
+  const [afterReadFailure] = await root.query(
+    "SELECT id, name, job_title, theme FROM daily_task_api.accounts WHERE id IN (?, ?) ORDER BY id",
+    [alice.id, bob.id],
+  );
+  assert.deepEqual(afterReadFailure, profileRows);
   for (const [path, body, field] of [
     ["/api/profile", { name: " ", jobTitle: "Engineer" }, "name"],
     ["/api/profile", { name: "Alice", jobTitle: " " }, "jobTitle"],

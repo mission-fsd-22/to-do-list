@@ -1,25 +1,21 @@
-export async function createAccount(pool, account, passwordHash) {
+function profileFromRow(row) {
+  return {
+    id: String(row.id),
+    email: row.email,
+    name: row.name,
+    jobTitle: row.jobTitle,
+    theme: row.theme,
+  };
+}
+
+async function withAccountTransaction(pool, work) {
   const connection = await pool.getConnection();
   let reusable = true;
   try {
     await connection.beginTransaction();
-    await connection.execute(
-      "INSERT INTO accounts (email_normalized, name, job_title, password_hash) VALUES (?, ?, ?, ?)",
-      [account.email, account.name, account.jobTitle, passwordHash],
-    );
-    const [rows] = await connection.execute(
-      "SELECT id FROM accounts WHERE email_normalized = ?",
-      [account.email],
-    );
-    const profile = {
-      id: String(rows[0].id),
-      email: account.email,
-      name: account.name,
-      jobTitle: account.jobTitle,
-      theme: "light",
-    };
+    const result = await work(connection);
     await connection.commit();
-    return profile;
+    return result;
   } catch (error) {
     try {
       await connection.rollback();
@@ -31,6 +27,26 @@ export async function createAccount(pool, account, passwordHash) {
   } finally {
     if (reusable) connection.release();
   }
+}
+
+export function createAccount(pool, account, passwordHash) {
+  return withAccountTransaction(pool, async (connection) => {
+    await connection.execute(
+      "INSERT INTO accounts (email_normalized, name, job_title, password_hash) VALUES (?, ?, ?, ?)",
+      [account.email, account.name, account.jobTitle, passwordHash],
+    );
+    const [rows] = await connection.execute(
+      "SELECT id FROM accounts WHERE email_normalized = ?",
+      [account.email],
+    );
+    return {
+      id: String(rows[0].id),
+      email: account.email,
+      name: account.name,
+      jobTitle: account.jobTitle,
+      theme: "light",
+    };
+  });
 }
 
 export async function findCredentials(pool, email) {
@@ -53,49 +69,19 @@ export async function findSessionProfile(pool, hash) {
     "SELECT a.id, a.email_normalized AS email, a.name, a.job_title AS jobTitle, a.theme FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > CURRENT_TIMESTAMP(3)",
     [hash],
   );
-  const row = rows[0];
-  return row
-    ? {
-        id: String(row.id),
-        email: row.email,
-        name: row.name,
-        jobTitle: row.jobTitle,
-        theme: row.theme,
-      }
-    : null;
+  return rows[0] ? profileFromRow(rows[0]) : null;
 }
 
-async function updateProfile(pool, accountId, sql, values) {
-  const connection = await pool.getConnection();
-  let reusable = true;
-  try {
-    await connection.beginTransaction();
+function updateProfile(pool, accountId, sql, values) {
+  return withAccountTransaction(pool, async (connection) => {
     await connection.execute(sql, [...values, accountId]);
     const [rows] = await connection.execute(
       "SELECT id, email_normalized AS email, name, job_title AS jobTitle, theme FROM accounts WHERE id = ?",
       [accountId],
     );
-    const row = rows[0];
-    if (!row) throw new Error("Account missing");
-    await connection.commit();
-    return {
-      id: String(row.id),
-      email: row.email,
-      name: row.name,
-      jobTitle: row.jobTitle,
-      theme: row.theme,
-    };
-  } catch (error) {
-    try {
-      await connection.rollback();
-    } catch {
-      connection.destroy();
-      reusable = false;
-    }
-    throw error;
-  } finally {
-    if (reusable) connection.release();
-  }
+    if (!rows[0]) throw new Error("Account missing");
+    return profileFromRow(rows[0]);
+  });
 }
 
 export function changeProfile(pool, accountId, profile) {
