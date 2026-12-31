@@ -270,13 +270,24 @@ test("M5-03C selected actions and detail deletion use one confirmed account-scop
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(detailDelete).toBeFocused();
     expect(deleteRequests).toBe(1);
+    let releaseDelete;
     await page.route(
       "**/delete",
-      (route) => route.fulfill({ status: 503, json: { error: "unavailable" } }),
+      async (route) => {
+        await new Promise((resolve) => {
+          releaseDelete = resolve;
+        });
+        await route.fulfill({ status: 503, json: { error: "unavailable" } });
+      },
       { times: 1 },
     );
     await detailDelete.click();
     await dialog.getByRole("button", { name: "Delete" }).click();
+    await expect.poll(() => Boolean(releaseDelete)).toBe(true);
+    await expect(detailDelete).toBeDisabled();
+    await expect(dialog).toBeHidden();
+    expect(deleteRequests).toBe(2);
+    releaseDelete();
     await expect(page.locator("#task-editor-error")).toContainText(
       "Layanan tugas",
     );
