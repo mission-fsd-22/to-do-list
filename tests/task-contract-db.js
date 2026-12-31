@@ -88,9 +88,9 @@ try {
   assert.deepEqual(
     columns.map((row) => row.COLUMN_TYPE),
     [
-      "bigint unsigned",
-      "bigint unsigned",
-      "bigint unsigned",
+      "char(36)",
+      "char(36)",
+      "char(36)",
       "varchar(255)",
       "enum('LOW','MEDIUM','HIGH')",
       "enum('TODO','DONE')",
@@ -107,6 +107,35 @@ try {
     ["NO", "NO", "NO", "NO", "NO", "NO", "YES", "YES", "NO", "NO", "NO", "YES"],
   );
   assert.equal(columns[0].COLUMN_KEY, "PRI");
+  const [identityColumns] = await root.query(
+    "SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, CHARACTER_SET_NAME, COLLATION_NAME, COLUMN_KEY, EXTRA FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'daily_empty' AND ((TABLE_NAME = 'accounts' AND COLUMN_NAME = 'id') OR (TABLE_NAME = 'sessions' AND COLUMN_NAME IN ('id','account_id')) OR (TABLE_NAME = 'tasks' AND COLUMN_NAME IN ('id','account_id','modified_by_account_id'))) ORDER BY TABLE_NAME, ORDINAL_POSITION",
+  );
+  assert.equal(identityColumns.length, 6);
+  for (const column of identityColumns) {
+    assert.equal(column.COLUMN_TYPE, "char(36)");
+    assert.equal(column.CHARACTER_SET_NAME, "ascii");
+    assert.equal(column.COLLATION_NAME, "ascii_bin");
+    assert.equal(column.EXTRA, "");
+    assert.equal(column.COLUMN_KEY === "PRI", column.COLUMN_NAME === "id");
+  }
+  const [sessionFk] = await root.query(
+    "SELECT COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = 'daily_empty' AND TABLE_NAME = 'sessions' AND REFERENCED_TABLE_NAME IS NOT NULL",
+  );
+  assert.deepEqual(
+    sessionFk.map((row) => [
+      row.COLUMN_NAME,
+      row.REFERENCED_TABLE_NAME,
+      row.REFERENCED_COLUMN_NAME,
+    ]),
+    [["account_id", "accounts", "id"]],
+  );
+  const [migrationKey] = await root.query(
+    "SELECT COLUMN_TYPE, COLUMN_KEY FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'daily_empty' AND TABLE_NAME = 'schema_migrations' AND COLUMN_NAME = 'version'",
+  );
+  assert.deepEqual(
+    [migrationKey[0].COLUMN_TYPE, migrationKey[0].COLUMN_KEY],
+    ["varchar(100)", "PRI"],
+  );
   const [fks] = await root.query(
     "SELECT COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = 'daily_empty' AND TABLE_NAME = 'tasks' AND REFERENCED_TABLE_NAME IS NOT NULL ORDER BY COLUMN_NAME",
   );
@@ -159,10 +188,10 @@ try {
     "INSERT INTO daily_upgrade.schema_migrations (version) VALUES ('001_accounts')",
   );
   await root.query(
-    "INSERT INTO daily_upgrade.accounts (email_normalized,name,password_hash) VALUES ('existing@example.test','Existing','test-only')",
+    "INSERT INTO daily_upgrade.accounts (id,email_normalized,name,password_hash) VALUES (UUID(),'existing@example.test','Existing','test-only')",
   );
   await root.query(
-    "INSERT INTO daily_upgrade.sessions (token_hash,account_id,expires_at) VALUES (RANDOM_BYTES(32),1,DATE_ADD(CURRENT_TIMESTAMP(3),INTERVAL 1 DAY))",
+    "INSERT INTO daily_upgrade.sessions (id,token_hash,account_id,expires_at) SELECT UUID(),RANDOM_BYTES(32),id,DATE_ADD(CURRENT_TIMESTAMP(3),INTERVAL 1 DAY) FROM daily_upgrade.accounts",
   );
   console.log(`Upgrade migration: ${fixture.migrate(env("daily_upgrade"))}`);
   console.log(`Repeat upgrade: ${fixture.migrate(env("daily_upgrade"))}`);
@@ -284,7 +313,7 @@ try {
   );
 
   await root.query(
-    "INSERT INTO daily_upgrade.tasks (account_id,modified_by_account_id,title,priority,status,start_date,due_date,content) VALUES (1,1,?,?,?,?,?,?)",
+    "INSERT INTO daily_upgrade.tasks (id,account_id,modified_by_account_id,title,priority,status,start_date,due_date,content) SELECT UUID(),id,id,?,?,?,?,?,? FROM daily_upgrade.accounts",
     [
       valid.title,
       valid.priority,
@@ -302,13 +331,13 @@ try {
   assert.equal(roundTrip[0].completed_at, null);
   await assert.rejects(
     root.query(
-      "INSERT INTO daily_upgrade.tasks (account_id,modified_by_account_id,title,priority,status,content) VALUES (999,1,'Bad','LOW','TODO','{}')",
+      "INSERT INTO daily_upgrade.tasks (id,account_id,modified_by_account_id,title,priority,status,content) SELECT UUID(),'00000000-0000-4000-8000-000000000999',id,'Bad','LOW','TODO','{}' FROM daily_upgrade.accounts",
     ),
     { code: "ER_NO_REFERENCED_ROW_2" },
   );
   await assert.rejects(
     root.query(
-      "INSERT INTO daily_upgrade.tasks (account_id,modified_by_account_id,title,priority,status,content) VALUES (1,999,'Bad','LOW','TODO','{}')",
+      "INSERT INTO daily_upgrade.tasks (id,account_id,modified_by_account_id,title,priority,status,content) SELECT UUID(),id,'00000000-0000-4000-8000-000000000999','Bad','LOW','TODO','{}' FROM daily_upgrade.accounts",
     ),
     { code: "ER_NO_REFERENCED_ROW_2" },
   );

@@ -1,4 +1,5 @@
 import { validateDiscoveryQuery } from "./discovery.js";
+import { isUuid } from "../identifier.js";
 import {
   TaskValidationError,
   validateTaskDraft,
@@ -19,11 +20,11 @@ import {
 export function registerTaskRoutes(app, pool, sameOrigin, profileForRequest) {
   function taskId(request, response) {
     const value = request.params.id;
-    if (!/^[1-9]\d*$/.test(value) || BigInt(value) > 18446744073709551615n) {
+    if (!isUuid(value)) {
       response.status(400).json({ error: "validation_error", field: "id" });
       return null;
     }
-    return value;
+    return value.toLowerCase();
   }
 
   function selectedTaskIds(body) {
@@ -32,18 +33,8 @@ export function registerTaskRoutes(app, pool, sameOrigin, profileForRequest) {
       throw new TaskValidationError("ids");
     }
     const ids = values.map((value) => {
-      const string =
-        typeof value === "number" && Number.isSafeInteger(value)
-          ? String(value)
-          : value;
-      if (
-        typeof string !== "string" ||
-        !/^[1-9]\d*$/.test(string) ||
-        BigInt(string) > 18446744073709551615n
-      ) {
-        throw new TaskValidationError("ids");
-      }
-      return BigInt(string).toString();
+      if (!isUuid(value)) throw new TaskValidationError("ids");
+      return value.toLowerCase();
     });
     if (new Set(ids).size !== ids.length) throw new TaskValidationError("ids");
     return ids;

@@ -53,12 +53,12 @@ try {
     `Schema: ${tables.map((row) => row.TABLE_NAME).join(", ")}; unique email, session owner/expiry/revocation; accounts=0 sessions=0`,
   );
   await root.query(
-    "INSERT INTO daily_test.accounts (email_normalized, name, password_hash) VALUES ('same@example.test', 'First', 'test-only')",
+    "INSERT INTO daily_test.accounts (id, email_normalized, name, password_hash) VALUES (UUID(), 'same@example.test', 'First', 'test-only')",
   );
   let duplicateRejected = false;
   try {
     await root.query(
-      "INSERT INTO daily_test.accounts (email_normalized, name, password_hash) VALUES ('same@example.test', 'Second', 'test-only')",
+      "INSERT INTO daily_test.accounts (id, email_normalized, name, password_hash) VALUES (UUID(), 'same@example.test', 'Second', 'test-only')",
     );
   } catch (error) {
     duplicateRejected = error.code === "ER_DUP_ENTRY";

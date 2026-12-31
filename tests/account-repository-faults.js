@@ -77,12 +77,19 @@ for (const [operation, run] of [
       assert.equal(events.includes("destroy"), failure === "rollback");
       assert.equal(events.includes("release"), failure !== "rollback");
     } else {
-      assert.deepEqual(await run(pool), expected);
+      const result = await run(pool);
+      if (operation === "create") {
+        assert.match(
+          result.id,
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+        );
+        assert.deepEqual({ ...result, id: "7" }, expected);
+      } else assert.deepEqual(result, expected);
       assert.deepEqual(events, [
         "acquire",
         "begin",
         "execute",
-        "execute",
+        ...(operation === "update" ? ["execute"] : []),
         "commit",
         "release",
       ]);

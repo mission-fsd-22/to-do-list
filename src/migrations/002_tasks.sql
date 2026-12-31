@@ -1,7 +1,7 @@
 CREATE TABLE IF NOT EXISTS tasks (
-  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-  account_id BIGINT UNSIGNED NOT NULL,
-  modified_by_account_id BIGINT UNSIGNED NOT NULL,
+  id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+  account_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  modified_by_account_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   title VARCHAR(255) NOT NULL,
   priority ENUM('LOW', 'MEDIUM', 'HIGH') NOT NULL,
   status ENUM('TODO', 'DONE') NOT NULL,

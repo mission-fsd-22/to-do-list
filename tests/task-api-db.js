@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   createDisposableFixture,
   freePort,
@@ -105,6 +105,25 @@ try {
   }
   const alice = await account("Alice");
   const bob = await account("Bob");
+  assert.match(
+    alice.id,
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
+  assert.match(
+    bob.id,
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
+  const [sessionIds] = await root.query(
+    "SELECT id, account_id FROM daily_task_api.sessions",
+  );
+  assert.equal(sessionIds.length, 2);
+  for (const session of sessionIds) {
+    assert.match(
+      session.id,
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    assert.ok([alice.id, bob.id].includes(session.account_id));
+  }
   assert.deepEqual(await api("/api/tasks", { cookie: alice.cookie }), {
     status: 200,
     body: { tasks: [] },
@@ -112,7 +131,9 @@ try {
   });
   for (const method of ["GET", "PUT", "PATCH", "DELETE"]) {
     const path =
-      method === "PATCH" ? "/api/tasks/999/status" : "/api/tasks/999";
+      method === "PATCH"
+        ? `/api/tasks/${randomUUID()}/status`
+        : `/api/tasks/${randomUUID()}`;
     const result = await api(path, {
       method,
       cookie: alice.cookie,
@@ -146,6 +167,10 @@ try {
     cookie: alice.cookie,
   });
   assert.equal(created.status, 201);
+  assert.match(
+    created.body.id,
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
   assert.equal(created.body.title, "Task one");
   assert.equal(created.body.modifiedBy, "Alice");
   assert.deepEqual(created.body.content, content);
@@ -386,14 +411,17 @@ try {
     assert.deepEqual(await storedStatus(id), sameToDoRow);
     assert.equal(
       (
-        await api(`/api/tasks/999${method === "PATCH" ? "/status" : ""}`, {
-          method,
-          body:
-            method === "PUT"
-              ? { ...draft, status: "DONE" }
-              : { status: "DONE" },
-          cookie: alice.cookie,
-        })
+        await api(
+          `/api/tasks/${randomUUID()}${method === "PATCH" ? "/status" : ""}`,
+          {
+            method,
+            body:
+              method === "PUT"
+                ? { ...draft, status: "DONE" }
+                : { status: "DONE" },
+            cookie: alice.cookie,
+          },
+        )
       ).status,
       404,
     );
@@ -490,7 +518,7 @@ try {
   await root.query("SET time_zone = '+00:00'");
   for (const [title, status, priority, start, due] of fixture) {
     await root.query(
-      "INSERT INTO daily_task_api.tasks (account_id,modified_by_account_id,title,status,priority,start_date,due_date,content,completed_at) VALUES (?,?,?,?,?,?,?,?,?)",
+      "INSERT INTO daily_task_api.tasks (id,account_id,modified_by_account_id,title,status,priority,start_date,due_date,content,completed_at) VALUES (UUID(),?,?,?,?,?,?,?,?,?)",
       [
         matrixAccount.id,
         matrixAccount.id,
@@ -570,7 +598,7 @@ try {
     1,
   );
   await root.query(
-    "INSERT INTO daily_task_api.tasks (account_id,modified_by_account_id,title,status,priority,content) VALUES (?, ?, '100%_ literal', 'TODO', 'LOW', ?)",
+    "INSERT INTO daily_task_api.tasks (id,account_id,modified_by_account_id,title,status,priority,content) VALUES (UUID(),?, ?, '100%_ literal', 'TODO', 'LOW', ?)",
     [matrixAccount.id, matrixAccount.id, JSON.stringify(content)],
   );
   assert.equal((await matrixDiscovery("&search=%25%5F")).body.total, 1);
@@ -628,7 +656,7 @@ try {
   const edgeAccount = await account("Edges");
   const edgeDiscovery = (query) => discovery(query, edgeAccount.cookie);
   await root.query(
-    "INSERT INTO daily_task_api.tasks (account_id,modified_by_account_id,title,status,priority,content) VALUES (?, ?, 'T4 null', 'TODO', 'LOW', ?)",
+    "INSERT INTO daily_task_api.tasks (id,account_id,modified_by_account_id,title,status,priority,content) VALUES (UUID(),?, ?, 'T4 null', 'TODO', 'LOW', ?)",
     [edgeAccount.id, edgeAccount.id, JSON.stringify(content)],
   );
   for (const [title, completedAt] of [
@@ -642,7 +670,7 @@ try {
     ["F3", "2026-11-02 05:00:00.000"],
   ]) {
     await root.query(
-      "INSERT INTO daily_task_api.tasks (account_id,modified_by_account_id,title,status,priority,content,completed_at,created_at,updated_at) VALUES (?,? ,?,'DONE','LOW',?,?,?,?)",
+      "INSERT INTO daily_task_api.tasks (id,account_id,modified_by_account_id,title,status,priority,content,completed_at,created_at,updated_at) VALUES (UUID(),?,? ,?,'DONE','LOW',?,?,?,?)",
       [
         edgeAccount.id,
         edgeAccount.id,
@@ -677,7 +705,7 @@ try {
   const pageDiscovery = (query) => discovery(query, pageAccount.cookie);
   for (let index = 1; index <= 53; index++) {
     await root.query(
-      "INSERT INTO daily_task_api.tasks (account_id,modified_by_account_id,title,status,priority,content,updated_at) VALUES (?, ?, ?, 'TODO', 'LOW', ?, '2026-03-08 12:00:00.000')",
+      "INSERT INTO daily_task_api.tasks (id,account_id,modified_by_account_id,title,status,priority,content,updated_at) VALUES (UUID(),?, ?, ?, 'TODO', 'LOW', ?, '2026-03-08 12:00:00.000')",
       [
         pageAccount.id,
         pageAccount.id,
@@ -698,9 +726,13 @@ try {
     assert.equal(result.body.page, page);
     assert.equal(result.body.tasks.length, length);
   }
+  const [lastPageIds] = await root.query(
+    "SELECT id FROM daily_task_api.tasks WHERE account_id = ? ORDER BY updated_at DESC, id DESC LIMIT 3 OFFSET 50",
+    [pageAccount.id],
+  );
   assert.deepEqual(
-    (await pageDiscovery("&page=99")).body.tasks.map((task) => task.title),
-    ["Row 03", "Row 02", "Row 01"],
+    (await pageDiscovery("&page=99")).body.tasks.map((task) => task.id),
+    lastPageIds.map((row) => row.id),
   );
   assert.equal((await pageDiscovery("&search=Row%2001&page=99")).body.page, 1);
   const sortAccount = await account("Sorts");
@@ -712,7 +744,7 @@ try {
     ["Gamma", "HIGH", "2026-03-09"],
   ]) {
     await root.query(
-      "INSERT INTO daily_task_api.tasks (account_id,modified_by_account_id,title,status,priority,start_date,content) VALUES (?, ?, ?, 'TODO', ?, ?, ?)",
+      "INSERT INTO daily_task_api.tasks (id,account_id,modified_by_account_id,title,status,priority,start_date,content) VALUES (UUID(),?, ?, ?, 'TODO', ?, ?, ?)",
       [
         sortAccount.id,
         sortAccount.id,
@@ -726,7 +758,7 @@ try {
   for (const sort of ["startDate", "priority", "title"]) {
     const asc = (await sortDiscovery(`&sort=${sort}&order=asc`)).body.tasks;
     const desc = (await sortDiscovery(`&sort=${sort}&order=desc`)).body.tasks;
-    assert.ok(BigInt(asc[0].id) > BigInt(asc[1].id));
+    assert.ok(asc[0].id > asc[1].id);
     if (sort === "startDate") {
       assert.equal(asc[3].startDate, null);
       assert.equal(desc[3].startDate, null);
@@ -753,7 +785,7 @@ try {
                   ) {
                     insertedDuringSnapshot = true;
                     await root.query(
-                      "INSERT INTO daily_task_api.tasks (account_id,modified_by_account_id,title,status,priority,content) VALUES (?, ?, 'Concurrent row', 'TODO', 'LOW', ?)",
+                      "INSERT INTO daily_task_api.tasks (id,account_id,modified_by_account_id,title,status,priority,content) VALUES (UUID(),?, ?, 'Concurrent row', 'TODO', 'LOW', ?)",
                       [pageAccount.id, pageAccount.id, JSON.stringify(content)],
                     );
                   }
@@ -914,7 +946,7 @@ try {
     "dark",
   );
   const [profileRows] = await root.query(
-    "SELECT id, name, job_title, theme FROM daily_task_api.accounts WHERE id IN (?, ?) ORDER BY id",
+    "SELECT id, name, job_title, theme FROM daily_task_api.accounts WHERE id IN (?, ?) ORDER BY email_normalized",
     [alice.id, bob.id],
   );
   assert.deepEqual(
@@ -925,11 +957,11 @@ try {
     ],
   );
   await assert.rejects(
-    changeProfile(pool, "999999999", { name: "Missing", jobTitle: "Role" }),
+    changeProfile(pool, randomUUID(), { name: "Missing", jobTitle: "Role" }),
     { message: "Account missing" },
   );
   const [afterMissingProfile] = await root.query(
-    "SELECT id, name, job_title, theme FROM daily_task_api.accounts WHERE id IN (?, ?) ORDER BY id",
+    "SELECT id, name, job_title, theme FROM daily_task_api.accounts WHERE id IN (?, ?) ORDER BY email_normalized",
     [alice.id, bob.id],
   );
   assert.deepEqual(afterMissingProfile, profileRows);
@@ -959,7 +991,7 @@ try {
     (error) => error === readFailure,
   );
   const [afterReadFailure] = await root.query(
-    "SELECT id, name, job_title, theme FROM daily_task_api.accounts WHERE id IN (?, ?) ORDER BY id",
+    "SELECT id, name, job_title, theme FROM daily_task_api.accounts WHERE id IN (?, ?) ORDER BY email_normalized",
     [alice.id, bob.id],
   );
   assert.deepEqual(afterReadFailure, profileRows);
@@ -1146,7 +1178,7 @@ try {
   });
   const foreignTask = (await api("/api/tasks", { cookie: bob.cookie })).body
     .tasks[0];
-  const missingId = "999999999";
+  const missingId = randomUUID();
   const selected = [
     selectedTodo.body.id,
     selectedDone.body.id,
@@ -1176,7 +1208,7 @@ try {
       [1.5],
       [null],
       "1",
-      Array.from({ length: 51 }, (_, index) => String(100000 + index)),
+      Array.from({ length: 51 }, () => randomUUID()),
     ]) {
       assert.deepEqual(await selectedAction(path, ids), {
         status: 400,
@@ -1214,7 +1246,7 @@ try {
   );
   const fifty = [
     selectedTodo.body.id,
-    ...Array.from({ length: 49 }, (_, index) => String(100000 + index)),
+    ...Array.from({ length: 49 }, () => randomUUID()),
   ];
   assert.deepEqual((await selectedAction(donePath, fifty)).body, {
     changedCount: 1,

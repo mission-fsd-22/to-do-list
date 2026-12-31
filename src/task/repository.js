@@ -1,4 +1,5 @@
 import { discoveryField } from "./discovery-fields.js";
+import { newId } from "../identifier.js";
 
 const taskColumns = `
   t.id, t.title, t.priority, t.status,
@@ -204,11 +205,13 @@ export function getTask(pool, id, accountId) {
 
 export function createTask(pool, accountId, draft) {
   return mutate(pool, async (connection) => {
-    const [result] = await connection.execute(
-      `INSERT INTO tasks (account_id, modified_by_account_id, title, priority, status,
+    const id = newId();
+    await connection.execute(
+      `INSERT INTO tasks (id, account_id, modified_by_account_id, title, priority, status,
        start_date, due_date, content, completed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 'DONE' THEN CURRENT_TIMESTAMP(3) ELSE NULL END)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 'DONE' THEN CURRENT_TIMESTAMP(3) ELSE NULL END)`,
       [
+        id,
         accountId,
         accountId,
         draft.title,
@@ -220,7 +223,7 @@ export function createTask(pool, accountId, draft) {
         draft.status,
       ],
     );
-    return one(connection, String(result.insertId), accountId);
+    return one(connection, id, accountId);
   });
 }
 

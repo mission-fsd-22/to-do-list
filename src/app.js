@@ -15,7 +15,8 @@ import { registerTaskRoutes } from "./task/routes.js";
 
 const contentSecurityPolicy =
   "default-src 'none'; script-src 'self'; style-src-elem 'self'; style-src-attr 'none'; connect-src 'self'; img-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
-const documentRoute = /^\/(?:login|register|new|[1-9]\d*(?:\/edit)?)$/;
+const documentRoute =
+  /^\/(?:login|register|new|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?:\/edit)?)$/i;
 
 export function createApp(pool, { cookieSecure = false, documentPath } = {}) {
   const app = express();

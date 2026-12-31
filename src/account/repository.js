@@ -1,3 +1,5 @@
+import { newId } from "../identifier.js";
+
 function profileFromRow(row) {
   return {
     id: String(row.id),
@@ -31,16 +33,13 @@ async function withAccountTransaction(pool, work) {
 
 export function createAccount(pool, account, passwordHash) {
   return withAccountTransaction(pool, async (connection) => {
+    const id = newId();
     await connection.execute(
-      "INSERT INTO accounts (email_normalized, name, job_title, password_hash) VALUES (?, ?, ?, ?)",
-      [account.email, account.name, account.jobTitle, passwordHash],
-    );
-    const [rows] = await connection.execute(
-      "SELECT id FROM accounts WHERE email_normalized = ?",
-      [account.email],
+      "INSERT INTO accounts (id, email_normalized, name, job_title, password_hash) VALUES (?, ?, ?, ?, ?)",
+      [id, account.email, account.name, account.jobTitle, passwordHash],
     );
     return {
-      id: String(rows[0].id),
+      id,
       email: account.email,
       name: account.name,
       jobTitle: account.jobTitle,
@@ -59,8 +58,8 @@ export async function findCredentials(pool, email) {
 
 export async function createSession(pool, hash, accountId) {
   await pool.execute(
-    "INSERT INTO sessions (token_hash, account_id, expires_at) VALUES (?, ?, DATE_ADD(CURRENT_TIMESTAMP(3), INTERVAL 7 DAY))",
-    [hash, accountId],
+    "INSERT INTO sessions (id, token_hash, account_id, expires_at) VALUES (?, ?, ?, DATE_ADD(CURRENT_TIMESTAMP(3), INTERVAL 7 DAY))",
+    [newId(), hash, accountId],
   );
 }
 

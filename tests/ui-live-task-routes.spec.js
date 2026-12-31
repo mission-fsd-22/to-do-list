@@ -1,6 +1,6 @@
 /* global window, document */
 import { test, expect } from "@playwright/test";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
@@ -82,7 +82,15 @@ test("M6-04 single browser entry, owned assets and retired URLs", async ({
     "/settings-result.js",
   ];
   const table = [];
-  for (const path of ["/", "/new", "/1", "/1/edit", ...active, ...retired]) {
+  const unknownId = randomUUID();
+  for (const path of [
+    "/",
+    "/new",
+    `/${unknownId}`,
+    `/${unknownId}/edit`,
+    ...active,
+    ...retired,
+  ]) {
     const response = await request.get(`${base}${path}`);
     const expected = retired.includes(path) ? 404 : 200;
     const status = response.status();
@@ -130,12 +138,20 @@ test("M5-03C selected actions and detail deletion use one confirmed account-scop
       (account) => account.email_normalized === otherEmail,
     ).id;
     await root.query(
-      "INSERT INTO daily_test.tasks (account_id, modified_by_account_id, title, priority, status, content) VALUES ?",
+      "INSERT INTO daily_test.tasks (id, account_id, modified_by_account_id, title, priority, status, content) VALUES ?",
       [
         [
-          [owner, owner, "Action todo", "HIGH", "TODO", content],
-          [owner, owner, "Action done", "LOW", "DONE", content],
-          [owner, owner, "Action stale", "MEDIUM", "TODO", content],
+          [randomUUID(), owner, owner, "Action todo", "HIGH", "TODO", content],
+          [randomUUID(), owner, owner, "Action done", "LOW", "DONE", content],
+          [
+            randomUUID(),
+            owner,
+            owner,
+            "Action stale",
+            "MEDIUM",
+            "TODO",
+            content,
+          ],
         ],
       ],
     );
@@ -266,6 +282,7 @@ test("M5-03C fifty visible IDs and session loss keep server authority", async ({
       data: { ops: [{ insert: "Fixture\n" }] },
     });
     const rows = Array.from({ length: 50 }, (_, index) => [
+      randomUUID(),
       owner,
       owner,
       `Fifty ${String(index).padStart(2, "0")}`,
@@ -274,7 +291,7 @@ test("M5-03C fifty visible IDs and session loss keep server authority", async ({
       content,
     ]);
     await root.query(
-      "INSERT INTO daily_test.tasks (account_id, modified_by_account_id, title, priority, status, content) VALUES ?",
+      "INSERT INTO daily_test.tasks (id, account_id, modified_by_account_id, title, priority, status, content) VALUES ?",
       [rows],
     );
     await page.reload();
@@ -365,7 +382,7 @@ test("M5-03B live routes create edit detail and dirty history", async ({
   await page.locator("#task-editor-priority").selectOption("HIGH");
   await page.locator("#task-editor-content .ql-editor").fill("Rich detail");
   await page.locator("#task-editor-save").click();
-  await expect(page).toHaveURL(/\/\d+$/);
+  await expect(page).toHaveURL(/\/[0-9a-f]{8}-[0-9a-f-]{27}$/);
   await expect(page.locator("#task-editor-detail-title")).toHaveText(
     "Route task",
   );
@@ -422,7 +439,7 @@ test("M5-03B live routes create edit detail and dirty history", async ({
   expect(stored[0].priority).toBe("HIGH");
   expect(stored[0].status).toBe("DONE");
   expect(JSON.stringify(stored[0].content)).toContain("Rich detail");
-  await page.goto(`${base}/99999999999999999999`);
+  await page.goto(`${base}/${randomUUID()}`);
   await expect(page.locator(".task-unavailable")).toBeVisible();
   await removeDiscoveryFixtures([email]);
 });
@@ -483,7 +500,7 @@ test("M5-03B live validation failure isolation and safe detail", async ({
       form.requestSubmit();
       form.requestSubmit();
     });
-    await expect(owner).toHaveURL(/\/\d+$/);
+    await expect(owner).toHaveURL(/\/[0-9a-f]{8}-[0-9a-f-]{27}$/);
     expect(createCalls).toBe(1);
     await owner.unroute("**/api/tasks");
     const id = owner.url().split("/").at(-1);
@@ -569,8 +586,11 @@ test("M5-03B live validation failure isolation and safe detail", async ({
     await outsider.goto(`${base}/${id}/edit`);
     await expect(outsider.locator(".task-unavailable")).toBeVisible();
     await expect(outsider.locator("#task-editor-title")).toHaveCount(0);
-    await outsider.goto(`${base}/not-an-id`);
-    await expect(outsider.locator(".task-unavailable")).toBeVisible();
+    const invalidDocument = await outsider.goto(`${base}/not-an-id`);
+    expect(invalidDocument.status()).toBe(404);
+    await expect(
+      outsider.getByRole("heading", { name: "Halaman tidak ditemukan" }),
+    ).toBeVisible();
   } finally {
     await owner.close();
     await outsider.close();
@@ -929,7 +949,7 @@ test("M5-03B live dirty Forward preserves and follows original destination", asy
   await page.locator("#task-editor-title").fill("Forward task");
   await page.locator("#task-editor-priority").selectOption("LOW");
   await page.locator("#task-editor-save").click();
-  await expect(page).toHaveURL(/\/\d+$/);
+  await expect(page).toHaveURL(/\/[0-9a-f]{8}-[0-9a-f-]{27}$/);
   const id = page.url().split("/").at(-1);
   await page.locator("#task-editor-edit").click();
   await page.locator('#nav button[data-page="My Tasks"]').click();

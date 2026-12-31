@@ -1,5 +1,6 @@
 /* global window, document, getComputedStyle */
 import { test, expect } from "@playwright/test";
+import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import {
   root,
@@ -82,6 +83,7 @@ test.skip("discovery cards, criteria, paging and account reset use the live API"
       data: { ops: [{ insert: "Fixture detail\n" }] },
     });
     const rows = Array.from({ length: 53 }, (_, index) => [
+      randomUUID(),
       accountId,
       accountId,
       `Bulk ${String(index + 1).padStart(2, "0")}`,
@@ -90,7 +92,7 @@ test.skip("discovery cards, criteria, paging and account reset use the live API"
       content,
     ]);
     await root.query(
-      "INSERT INTO daily_test.tasks (account_id, modified_by_account_id, title, priority, status, content) VALUES ?",
+      "INSERT INTO daily_test.tasks (id, account_id, modified_by_account_id, title, priority, status, content) VALUES ?",
       [rows],
     );
     await page.reload();
@@ -640,6 +642,7 @@ test("M5-02 live cards, visible selection and responsive source regions", async 
       data: { ops: [{ insert: "Review notes\n" }] },
     };
     const rows = Array.from({ length: 12 }, (_, index) => [
+      randomUUID(),
       owner,
       owner,
       index === 0 ? "T".repeat(255) : `Card ${String(index).padStart(2, "0")}`,
@@ -650,7 +653,7 @@ test("M5-02 live cards, visible selection and responsive source regions", async 
       JSON.stringify(index === 0 ? longContent : ordinary),
     ]);
     await root.query(
-      "INSERT INTO daily_test.tasks (account_id, modified_by_account_id, title, priority, status, start_date, due_date, content) VALUES ?",
+      "INSERT INTO daily_test.tasks (id, account_id, modified_by_account_id, title, priority, status, start_date, due_date, content) VALUES ?",
       [rows],
     );
     await page.reload();
@@ -939,6 +942,7 @@ test("M5-02-01 live compact dates match the card study", async ({
       ["Organize files", "2027-01-02", null, "Sort the shared folder."],
       ["Due only", null, "2026-12-29", "Review the deadline."],
     ].map(([title, start, due, description]) => [
+      randomUUID(),
       owner,
       owner,
       title,
@@ -949,7 +953,7 @@ test("M5-02-01 live compact dates match the card study", async ({
       content(description),
     ]);
     await root.query(
-      "INSERT INTO daily_test.tasks (account_id, modified_by_account_id, title, priority, status, start_date, due_date, content) VALUES ?",
+      "INSERT INTO daily_test.tasks (id, account_id, modified_by_account_id, title, priority, status, start_date, due_date, content) VALUES ?",
       [rows],
     );
     await page.clock.setFixedTime(new Date("2026-12-31T12:00:00Z"));
