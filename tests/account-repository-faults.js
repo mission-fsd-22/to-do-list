@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { changeProfile, createAccount } from "../src/account-repository.js";
+import { changeProfile, createAccount } from "../src/account/repository.js";
 
 const account = {
   email: "alice@example.test",

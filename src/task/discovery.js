@@ -1,5 +1,5 @@
-import { TaskValidationError } from "./task-contract.js";
-import { discoveryField } from "./task-discovery-fields.js";
+import { TaskValidationError } from "./contract.js";
+import { discoveryField } from "./discovery-fields.js";
 
 const allowed = new Set([
   "localDay",

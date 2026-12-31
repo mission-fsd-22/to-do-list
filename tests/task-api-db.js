@@ -5,8 +5,8 @@ import {
   freePort,
 } from "./support/disposable-fixture.js";
 import { createApp } from "../src/app.js";
-import { createDb } from "../src/db.js";
-import { changeProfile } from "../src/account-repository.js";
+import { createDb } from "../src/platform/db.js";
+import { changeProfile } from "../src/account/repository.js";
 
 let disposable;
 let root;

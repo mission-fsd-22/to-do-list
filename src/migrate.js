@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
-import { readConfig } from "./config.js";
-import { createDb } from "./db.js";
+import { readConfig } from "./platform/config.js";
+import { createDb } from "./platform/db.js";
 
 try {
   const config = readConfig();

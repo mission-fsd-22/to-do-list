@@ -1,4 +1,4 @@
-import { discoveryField } from "./task-discovery-fields.js";
+import { discoveryField } from "./discovery-fields.js";
 
 const taskColumns = `
   t.id, t.title, t.priority, t.status,

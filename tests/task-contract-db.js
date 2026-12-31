@@ -5,7 +5,7 @@ import { createDisposableFixture } from "./support/disposable-fixture.js";
 import {
   TaskValidationError,
   validateTaskDraft,
-} from "../src/task-contract.js";
+} from "../src/task/contract.js";
 
 let fixture;
 let root;
