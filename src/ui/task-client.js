@@ -75,11 +75,14 @@ export function createTaskWorkspace(root, { onSessionLost, onRouteChange }) {
       if (profile && route.kind === "list") void reload();
     },
     (all) => list.selectAll(all),
+    selectedAction,
   );
   root.querySelector("#pager").after(routeHost);
-  const list = createTaskList(
+  let list;
+  list = createTaskList(
     host,
-    (selection) => discovery.renderSelection(selection),
+    (selection) =>
+      discovery.renderSelection(selection, list?.selectedTodoCount() ?? 0),
     (id) => navigate(`/${id}`),
   );
   const editor = createTaskEditor(routeHost, {
@@ -88,9 +91,93 @@ export function createTaskWorkspace(root, { onSessionLost, onRouteChange }) {
     onEdit: () => navigate(`/${route.id}/edit`),
     onSave: save,
     onStatus: changeStatus,
+    onDelete: deleteDetail,
   });
-  function report(message) {
+  function report(message, success = false) {
     error.textContent = message || "";
+    error.classList.toggle("danger", !success);
+    error.classList.toggle("muted", success);
+  }
+  function actionMessage(kind, result) {
+    const changed = result.changedCount;
+    const skipped = result.skippedCount;
+    const action = kind === "done" ? "marked Done" : "deleted";
+    return `${changed} ${changed === 1 ? "task" : "tasks"} ${action}.${skipped ? ` ${skipped} skipped.` : ""}`;
+  }
+  async function submitSelected(kind, ids, current) {
+    try {
+      const result = await requestJson(
+        kind === "done" ? "/api/tasks/selected/done" : "/delete",
+        { method: "POST", body: JSON.stringify({ ids }) },
+      );
+      if (current !== generation) return null;
+      if (!result.ok) return { error: issue(result) };
+      if (
+        !Number.isInteger(result.body?.changedCount) ||
+        !Number.isInteger(result.body?.skippedCount)
+      )
+        return { error: unavailable };
+      return { body: result.body };
+    } catch {
+      return current === generation ? { error: unavailable } : null;
+    }
+  }
+  async function selectedAction(kind, trigger) {
+    if (busy || !profile || route.kind !== "list") return;
+    const snapshot = [...new Set(list.selection().selectedTaskIds)];
+    if (!snapshot.length || (kind === "done" && !list.selectedTodoCount()))
+      return;
+    const current = generation;
+    busy = true;
+    try {
+      if (kind === "delete") {
+        const outcome = await confirmation.ask({
+          kind: "delete",
+          count: snapshot.length,
+          trigger,
+          intent: { source: "list" },
+        });
+        if (outcome !== "confirmed" || current !== generation) return;
+      }
+      trigger.disabled = true;
+      const result = await submitSelected(kind, snapshot, current);
+      if (!result) return;
+      if (result.error) return report(result.error);
+      list.clearSelection();
+      if (await reload()) report(actionMessage(kind, result.body), true);
+    } finally {
+      busy = false;
+      if (trigger.isConnected) trigger.disabled = false;
+    }
+  }
+  async function deleteDetail(trigger) {
+    if (busy || !profile || route.kind !== "detail" || !currentTask)
+      return { error: "Task operation already in progress." };
+    const snapshot = [String(route.id)];
+    const current = generation;
+    busy = true;
+    try {
+      const outcome = await confirmation.ask({
+        kind: "delete",
+        count: 1,
+        trigger,
+        intent: { source: "detail" },
+      });
+      if (outcome !== "confirmed" || current !== generation) return {};
+      trigger.disabled = true;
+      const result = await submitSelected("delete", snapshot, current);
+      if (!result) return {};
+      if (result.error) return { error: result.error };
+      route = { kind: "list" };
+      history.replaceState({ ...history.state, page: "My Tasks" }, "", "/");
+      await loadRoute();
+      if (current === generation)
+        report(actionMessage("delete", result.body), true);
+      return {};
+    } finally {
+      busy = false;
+      if (trigger.isConnected) trigger.disabled = false;
+    }
   }
   function issue(result) {
     if (result.status === 401) {

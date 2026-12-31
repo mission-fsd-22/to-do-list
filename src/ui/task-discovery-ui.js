@@ -9,13 +9,18 @@ const fields = {
   completedAt: "Completed date",
 };
 
-export function createTaskDiscoveryUI(root, onChange, onSelectAll) {
+export function createTaskDiscoveryUI(
+  root,
+  onChange,
+  onSelectAll,
+  onSelectedAction,
+) {
   const region = document.createElement("div");
   region.className = "task-discovery";
   region.innerHTML = `<div class="filter-heading"><span>Task overview</span><button type="button" id="overviewToggle" aria-controls="stats" aria-expanded="true" aria-label="Collapse task overview" title="Collapse task overview"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button></div>
     <div class="stats" id="stats" role="group" aria-label="Quick task filters"></div>
     <div class="compact-tools"><input id="search" placeholder="Search tasks…" aria-label="Search tasks" maxlength="255"><div class="tool-anchor"><button type="button" id="filterToggle" class="icon-tool" title="Filters" aria-label="Filters" aria-expanded="false" aria-controls="filterPopup"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2" fill="var(--surface)"/><circle cx="16" cy="12" r="2" fill="var(--surface)"/><circle cx="10" cy="17" r="2" fill="var(--surface)"/></svg><span id="filterDot" hidden></span></button><div id="filterPopup" class="tool-popup" hidden><div class="popup-heading">Filters<button type="button" id="closeFilters" aria-label="Close filters">×</button></div><label>Priority <select id="priorityFilter"><option value="">All priorities</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option></select></label><div class="datefilters"><label>Date field <select id="dateField"><option value="startDate">Start date</option><option value="dueDate">Due date</option><option value="createdAt">Created date</option><option value="modifiedAt">Modified date</option><option value="completedAt">Completed date</option></select></label><label>From <input type="date" id="fromDate"></label><label>To <input type="date" id="toDate"></label><small id="rangeError" role="alert" class="danger"></small><div class="popup-actions"><button type="button" id="resetFilters">Reset</button><button type="button" id="applyFilters" class="primary">Apply</button></div></div></div></div><div class="tool-anchor"><button type="button" id="sortToggle" class="icon-tool" title="Sort" aria-label="Sort" aria-expanded="false" aria-controls="sortPopup"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16m-3-3 3 3 3-3M13 6h7m-7 6h5m-5 6h3"/></svg></button><div id="sortPopup" class="tool-popup sort-popup" hidden><label>Sort by <select id="sort"><option value="modifiedAt">Modified date</option><option value="createdAt">Created date</option><option value="startDate">Start date</option><option value="dueDate">Due date</option><option value="completedAt">Completed date</option><option value="title">Title</option><option value="priority">Priority</option></select></label><label>Order <select id="sortOrder"><option value="asc">Ascending</option><option value="desc" selected>Descending</option></select></label></div></div></div>
-    <div id="activeFilters" aria-live="polite"></div>`;
+    <div id="activeFilters" aria-live="polite"></div><div id="selectedActions" class="selected-actions" hidden><span id="selectedCount" aria-live="polite"></span><button type="button" id="selectedDone" class="primary">Done</button><button type="button" id="selectedDelete" class="danger">Delete</button></div>`;
   root.querySelector("#taskError").before(region);
   const pager = document.createElement("div");
   pager.id = "pager";
@@ -123,8 +128,14 @@ export function createTaskDiscoveryUI(root, onChange, onSelectAll) {
     get("filterDot").hidden = !activeFilter;
     get("filterToggle").classList.toggle("has-filter", activeFilter);
   }
-  function renderSelection(next) {
+  function renderSelection(next, todoCount = 0) {
     selection = next;
+    const actions = get("selectedActions");
+    actions.hidden = !selection.selectedTaskIds.length;
+    get("selectedCount").textContent =
+      `${selection.selectedTaskIds.length} selected`;
+    get("selectedDone").disabled = !todoCount;
+    get("selectedDelete").disabled = !selection.selectedTaskIds.length;
     const button = get("selectPage");
     if (!button) return;
     const all =
@@ -159,6 +170,12 @@ export function createTaskDiscoveryUI(root, onChange, onSelectAll) {
   }
   get("search").addEventListener("input", () =>
     change({ search: get("search").value }),
+  );
+  get("selectedDone").addEventListener("click", () =>
+    onSelectedAction("done", get("selectedDone")),
+  );
+  get("selectedDelete").addEventListener("click", () =>
+    onSelectedAction("delete", get("selectedDelete")),
   );
   for (const name of ["filter", "sort"])
     get(`${name}Toggle`).addEventListener("click", () => {

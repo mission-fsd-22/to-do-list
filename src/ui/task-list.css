@@ -4,6 +4,26 @@
 #taskError:empty {
   display: none;
 }
+.selected-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin: 0 0 14px;
+}
+.selected-actions[hidden] {
+  display: none;
+}
+.selected-actions span {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+.selected-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
 .task-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(252px, 1fr));

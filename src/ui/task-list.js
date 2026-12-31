@@ -205,6 +205,11 @@ export function createTaskList(
       announce();
     },
     selection,
+    selectedTodoCount() {
+      return tasks.filter(
+        (task) => selected.has(String(task.id)) && task.status === "TODO",
+      ).length;
+    },
     clear() {
       tasks = [];
       selected.clear();

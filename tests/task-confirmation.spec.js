@@ -16,7 +16,7 @@ test.afterAll(async () => {
   await new Promise((done) => server.close(done));
 });
 
-test("M5-03B shared delete modal keeps pending and failed intent inside dialog", async ({
+test("M5-03C shared delete modal returns intent without running mutation", async ({
   page,
 }) => {
   await page.route("**/account-client.js", (route) => route.abort());
@@ -35,15 +35,7 @@ test("M5-03B shared delete modal keeps pending and failed intent inside dialog",
         kind: "delete",
         count: 2,
         trigger,
-        intent: async () => {
-          window.calls++;
-          await new Promise((resolve) => {
-            window.finishIntent = resolve;
-          });
-          return window.calls === 1
-            ? { error: "Delete failed." }
-            : { ok: true };
-        },
+        intent: () => window.calls++,
       })
       .then((value) => {
         window.outcome = value;
@@ -53,18 +45,15 @@ test("M5-03B shared delete modal keeps pending and failed intent inside dialog",
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText("Yakin untuk menghapus 2 Tasks?");
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
-  await dialog.getByRole("button", { name: "Delete" }).click();
+  await page.evaluate(() => window.modal.setPending(true));
   await expect(dialog.getByRole("button", { name: "Delete" })).toBeDisabled();
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeVisible();
-  await page.evaluate(() => window.finishIntent());
-  await expect(dialog).toContainText("Delete failed.");
-  await expect(dialog.getByRole("button", { name: "Delete" })).toBeEnabled();
+  await page.evaluate(() => window.modal.setPending(false));
   await dialog.getByRole("button", { name: "Delete" }).click();
-  await page.evaluate(() => window.finishIntent());
   await expect(dialog).toBeHidden();
-  expect(await page.evaluate(() => window.calls)).toBe(2);
+  expect(await page.evaluate(() => window.calls)).toBe(0);
   expect(await page.evaluate(() => window.outcome)).toBe("confirmed");
   await expect(
     page.getByRole("button", { name: "Open confirmation" }),

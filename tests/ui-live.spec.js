@@ -154,6 +154,216 @@ test.beforeAll(async () => {
   if (evidence) await mkdir(evidence, { recursive: true });
 });
 
+test("M5-03C selected actions and detail deletion use one confirmed account-scoped request", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+  });
+  const page = await context.newPage();
+  const otherContext = await browser.newContext();
+  const otherPage = await otherContext.newPage();
+  const email = `action-${randomBytes(5).toString("hex")}@example.test`;
+  const otherEmail = `other-${randomBytes(5).toString("hex")}@example.test`;
+  const content = JSON.stringify({
+    format: "quill-delta",
+    version: 1,
+    data: { ops: [{ insert: "Action details\n" }] },
+  });
+  try {
+    await register(page, "Action Owner", email, "Planner");
+    await login(page, email);
+    await register(otherPage, "Other Owner", otherEmail, "Planner");
+    await login(otherPage, otherEmail);
+    const [accounts] = await root.query(
+      "SELECT id, email_normalized FROM daily_test.accounts WHERE email_normalized IN (?, ?)",
+      [email, otherEmail],
+    );
+    const owner = accounts.find(
+      (account) => account.email_normalized === email,
+    ).id;
+    const other = accounts.find(
+      (account) => account.email_normalized === otherEmail,
+    ).id;
+    await root.query(
+      "INSERT INTO daily_test.tasks (account_id, modified_by_account_id, title, priority, status, content) VALUES ?",
+      [
+        [
+          [owner, owner, "Action todo", "HIGH", "TODO", content],
+          [owner, owner, "Action done", "LOW", "DONE", content],
+          [owner, owner, "Action stale", "MEDIUM", "TODO", content],
+        ],
+      ],
+    );
+    await page.reload();
+    await expect(page.locator(".task-card")).toHaveCount(3);
+    await expect(page.locator("#selectedActions")).toBeHidden();
+    await page.getByLabel("Select Action todo").check();
+    await page.getByLabel("Select Action done").check();
+    await expect(page.locator("#selectedCount")).toHaveText("2 selected");
+    await expect(page.locator("#selectedDone")).toBeEnabled();
+    await page.locator("#selectedDone").click();
+    await expect(page.locator("#taskError")).toHaveText(
+      "1 task marked Done. 1 skipped.",
+    );
+    await expect(page.locator("#selectedActions")).toBeHidden();
+    const [statuses] = await root.query(
+      "SELECT title, status FROM daily_test.tasks WHERE account_id = ? ORDER BY title",
+      [owner],
+    );
+    expect(statuses.find((task) => task.title === "Action todo").status).toBe(
+      "DONE",
+    );
+    await page.getByLabel("Select Action done").check();
+    await expect(page.locator("#selectedDone")).toBeDisabled();
+    await page.getByLabel("Select Action done").uncheck();
+    await expect(page.locator("#selectedActions")).toBeHidden();
+    await page.getByLabel("Select Action stale").check();
+    let deleteRequests = 0;
+    const payloads = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/delete")) {
+        deleteRequests++;
+        payloads.push(request.postDataJSON());
+      }
+    });
+    await page.locator("#selectedDelete").click();
+    const dialog = page.getByRole("dialog", { name: "Delete tasks" });
+    await expect(dialog).toContainText("Yakin untuk menghapus 1 Tasks?");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(page.locator("#selectedDelete")).toBeFocused();
+    expect(deleteRequests).toBe(0);
+    await page.locator("#selectedDelete").click();
+    await page.mouse.click(2, 2);
+    await expect(dialog).toBeHidden();
+    expect(deleteRequests).toBe(0);
+    const [staleRows] = await root.query(
+      "SELECT id FROM daily_test.tasks WHERE account_id = ? AND title = 'Action stale'",
+      [owner],
+    );
+    const staleId = String(staleRows[0].id);
+    await root.query(
+      "UPDATE daily_test.tasks SET account_id = ? WHERE id = ?",
+      [other, staleId],
+    );
+    await page.locator("#selectedDelete").click();
+    await dialog.getByRole("button", { name: "Delete" }).click();
+    await expect(page.locator("#taskError")).toHaveText(
+      "0 tasks deleted. 1 skipped.",
+    );
+    expect(deleteRequests).toBe(1);
+    expect(payloads).toEqual([{ ids: [staleId] }]);
+    const [foreignRows] = await root.query(
+      "SELECT id FROM daily_test.tasks WHERE account_id = ? AND id = ?",
+      [other, staleId],
+    );
+    expect(foreignRows).toHaveLength(1);
+    await expect(page.locator(".task-card")).toHaveCount(2);
+    const todoId = await page
+      .locator(".task-card", { hasText: "Action todo" })
+      .getAttribute("data-task-id");
+    await page.goto(`${base}/${todoId}`);
+    const detailDelete = page.locator("#task-editor-delete");
+    await expect(detailDelete).toBeVisible();
+    await detailDelete.click();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(detailDelete).toBeFocused();
+    expect(deleteRequests).toBe(1);
+    await page.route(
+      "**/delete",
+      (route) => route.fulfill({ status: 503, json: { error: "unavailable" } }),
+      { times: 1 },
+    );
+    await detailDelete.click();
+    await dialog.getByRole("button", { name: "Delete" }).click();
+    await expect(page.locator("#task-editor-error")).toContainText(
+      "Layanan tugas",
+    );
+    await expect(page).toHaveURL(new RegExp(`/${todoId}$`));
+    await detailDelete.click();
+    await dialog.getByRole("button", { name: "Delete" }).click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator("#taskError")).toContainText("1 task deleted.");
+    expect(deleteRequests).toBe(3);
+  } finally {
+    await removeDiscoveryFixtures([email, otherEmail]);
+    await context.close();
+    await otherContext.close();
+  }
+});
+
+test("M5-03C fifty visible IDs and session loss keep server authority", async ({
+  page,
+}) => {
+  const email = `fifty-${randomBytes(5).toString("hex")}@example.test`;
+  try {
+    await register(page, "Fifty Owner", email, "Planner");
+    await login(page, email);
+    const [accounts] = await root.query(
+      "SELECT id FROM daily_test.accounts WHERE email_normalized = ?",
+      [email],
+    );
+    const owner = accounts[0].id;
+    const content = JSON.stringify({
+      format: "quill-delta",
+      version: 1,
+      data: { ops: [{ insert: "Fixture\n" }] },
+    });
+    const rows = Array.from({ length: 50 }, (_, index) => [
+      owner,
+      owner,
+      `Fifty ${String(index).padStart(2, "0")}`,
+      "MEDIUM",
+      index === 0 ? "DONE" : "TODO",
+      content,
+    ]);
+    await root.query(
+      "INSERT INTO daily_test.tasks (account_id, modified_by_account_id, title, priority, status, content) VALUES ?",
+      [rows],
+    );
+    await page.reload();
+    await page.getByLabel("Tasks per page").selectOption("50");
+    await expect(page.locator(".task-card")).toHaveCount(50);
+    await page.locator("#selectPage").click();
+    await expect(page.locator("#selectedCount")).toHaveText("50 selected");
+    const requests = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/api/tasks/selected/done"))
+        requests.push(request.postDataJSON());
+    });
+    await page.locator("#selectedDone").click();
+    await expect(page.locator("#taskError")).toHaveText(
+      "49 tasks marked Done. 1 skipped.",
+    );
+    expect(requests).toHaveLength(1);
+    expect(new Set(requests[0].ids).size).toBe(50);
+    const [doneRows] = await root.query(
+      "SELECT COUNT(*) AS count FROM daily_test.tasks WHERE account_id = ? AND status = 'DONE'",
+      [owner],
+    );
+    expect(doneRows[0].count).toBe(50);
+    await root.query(
+      "UPDATE daily_test.tasks SET status = 'TODO' WHERE account_id = ? AND title = 'Fifty 00'",
+      [owner],
+    );
+    await page.reload();
+    await page.getByLabel("Select Fifty 00").check();
+    await page.route("**/api/tasks/selected/done", (route) =>
+      route.fulfill({ status: 401, json: { error: "Unauthorized" } }),
+    );
+    await page.locator("#selectedDone").click();
+    await expect(page.locator("#welcome")).toBeVisible();
+    expect(
+      await page.evaluate(async () =>
+        (await import("/account-client.js")).getTaskSelection(),
+      ),
+    ).toMatchObject({ selectedTaskIds: [] });
+  } finally {
+    await removeDiscoveryFixtures([email]);
+  }
+});
+
 test.afterAll(async () => {
   await stop(server);
   if (root) await root.end();
@@ -562,6 +772,16 @@ test("M5-03B live route visuals and modal at responsive widths", async ({
         ).toBeHidden();
       }
       await capture(page, `m5-03b-view-${width}-${theme}`);
+      await page.locator("#task-editor-delete").click();
+      await expect(
+        page.getByRole("dialog", { name: "Delete tasks" }),
+      ).toContainText("Yakin untuk menghapus 1 Tasks?");
+      await capture(page, `m5-03c-detail-delete-${width}-${theme}`);
+      await page
+        .getByRole("button", { name: "Cancel", exact: true })
+        .last()
+        .click();
+      await expect(page.locator("#task-editor-delete")).toBeFocused();
       await page.locator("#task-editor-edit").click();
       await expect(page.locator("#task-editor-title")).toHaveValue(
         "Prepare presentation",
@@ -588,6 +808,14 @@ test("M5-03B live route visuals and modal at responsive widths", async ({
       }
       await page.locator("#task-editor-cancel").click();
       await page.locator("#task-editor-back").click();
+      await page.locator(".task-select").first().check();
+      await expect(page.locator("#selectedActions")).toBeVisible();
+      await capture(page, `m5-03c-selected-${width}-${theme}`);
+      await page.locator("#selectedDelete").click();
+      await capture(page, `m5-03c-list-delete-${width}-${theme}`);
+      await page.keyboard.press("Escape");
+      await expect(page.locator("#selectedDelete")).toBeFocused();
+      await page.locator(".task-select").first().uncheck();
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= window.innerWidth,

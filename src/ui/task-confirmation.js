@@ -13,7 +13,6 @@ export function createTaskConfirmation(host) {
   let finish = null;
   let trigger = null;
   let pending = false;
-  let action = null;
   let kind = null;
   function settle(value) {
     if (!finish || pending) return;
@@ -24,27 +23,7 @@ export function createTaskConfirmation(host) {
     resolve(value);
   }
   cancel.addEventListener("click", () => settle("cancelled"));
-  accept.addEventListener("click", async () => {
-    if (pending) return;
-    if (kind !== "delete" || !action) return settle("confirmed");
-    pending = true;
-    cancel.disabled = true;
-    accept.disabled = true;
-    try {
-      const result = await action();
-      if (result?.error) error.textContent = result.error;
-      else {
-        pending = false;
-        settle("confirmed");
-      }
-    } catch {
-      error.textContent = "Tasks could not be deleted. Try again.";
-    } finally {
-      pending = false;
-      cancel.disabled = false;
-      accept.disabled = false;
-    }
-  });
+  accept.addEventListener("click", () => settle("confirmed"));
   dialog.addEventListener("cancel", (event) => {
     event.preventDefault();
     settle("cancelled");
@@ -63,10 +42,9 @@ export function createTaskConfirmation(host) {
     }
   });
   return {
-    async ask({ kind: requestedKind, count = 1, trigger: opener, intent }) {
+    async ask({ kind: requestedKind, count = 1, trigger: opener }) {
       if (finish) return "cancelled";
       kind = requestedKind;
-      action = requestedKind === "delete" ? intent : null;
       trigger = opener || document.activeElement;
       error.textContent = "";
       if (kind === "dirty") {

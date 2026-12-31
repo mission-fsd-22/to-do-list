@@ -442,10 +442,10 @@ try {
   console.log(
     "Auth: empty, validation, duplicate, hash, two-account isolation, session lifecycle, CSRF, rate limit, restart passed",
   );
-  response = await fetch(`http://127.0.0.1:${env.DAILY_PORT}/missing`);
+  response = await fetch(`http://127.0.0.1:${env.DAILY_PORT}/api/missing`);
   if (response.status !== 404 || (await response.json()).error !== "not_found")
     throw new Error("Safe HTTP error failed");
-  console.log("Unknown route: 404 not_found, no configuration exposed");
+  console.log("Unknown API route: 404 not_found, no configuration exposed");
   await root.end();
   root = null;
   await stopChild(daemon);

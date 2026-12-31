@@ -39,7 +39,7 @@ const toolbar = `<div id="task-editor-ribbon" role="toolbar" aria-label="Text fo
 
 export function createTaskEditor(
   host,
-  { onSave, onCancel, onBack, onEdit, onStatus },
+  { onSave, onCancel, onBack, onEdit, onStatus, onDelete },
 ) {
   const get = (id) => host.querySelector(`#task-editor-${id}`);
   let quill = null;
@@ -238,7 +238,7 @@ export function createTaskEditor(
       <div class="task-route-properties">${meta("Priority", "priority-detail")}${meta("Start date", "start-value")}${meta("Due date", "due-value")}${meta("Created date", "created")}${meta("Modified date", "modified")}${meta("Modified by", "author")}</div>
       <h2>Details</h2><div id="task-editor-content"></div><span id="task-editor-error" class="danger" role="alert"></span>
       <div class="task-mobile-meta">${meta("Created date", "mobile-created")}${meta("Modified date", "mobile-modified")}${meta("Modified by", "mobile-author")}</div>
-      <div class="task-route-footer"><button type="button" id="task-editor-back">Back to tasks</button><button type="button" id="task-editor-edit">Edit</button><button type="button" class="primary" id="task-editor-status"></button></div></section>`;
+      <div class="task-route-footer"><button type="button" id="task-editor-back">Back to tasks</button><button type="button" id="task-editor-edit">Edit</button><button type="button" class="danger" id="task-editor-delete">Delete</button><button type="button" class="primary" id="task-editor-status"></button></div></section>`;
     get("detail-title").textContent = task.title;
     get("status-value").textContent = task.status === "DONE" ? "Done" : "To Do";
     get("priority-value").textContent =
@@ -264,6 +264,16 @@ export function createTaskEditor(
     setMetadata(task, profile);
     get("back").addEventListener("click", onBack);
     get("edit").addEventListener("click", onEdit);
+    get("delete").addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      fail("");
+      try {
+        const result = await onDelete(button);
+        if (current === epoch && result?.error) fail(result.error);
+      } catch {
+        if (current === epoch) fail("Tasks could not be deleted. Try again.");
+      }
+    });
     const button = get("status");
     button.textContent = task.status === "DONE" ? "Move to To Do" : "Done";
     button.addEventListener("click", async () => {
