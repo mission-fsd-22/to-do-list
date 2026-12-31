@@ -1,43 +1,14 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
-import { readFile, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import net from "node:net";
-import mysql from "mysql2/promise";
+import { createDisposableFixture } from "./support/disposable-fixture.js";
 import {
   TaskValidationError,
   validateTaskDraft,
 } from "../src/task-contract.js";
 
-const mysqld =
-  process.env.DAILY_MYSQLD_PATH ||
-  "C:\\Program Files\\MySQL\\MySQL Server 8.4\\bin\\mysqld.exe";
-const dataDir = await mkdtemp(join(tmpdir(), "daily-m2-mysql-"));
-let daemon;
+let fixture;
 let root;
-
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const socket = net.createServer();
-    socket.once("error", reject);
-    socket.listen(0, "127.0.0.1", () => {
-      const value = socket.address().port;
-      socket.close(() => resolve(value));
-    });
-  });
-}
-
-function migrate(env) {
-  const result = spawnSync(process.execPath, ["src/migrate.js"], {
-    cwd: process.cwd(),
-    env: { ...process.env, ...env },
-    encoding: "utf8",
-  });
-  assert.equal(result.status, 0, result.stderr);
-  return result.stdout.trim();
-}
 
 function rejected(input, field) {
   assert.throws(
@@ -68,43 +39,8 @@ const draft = {
 };
 
 try {
-  assert.equal(
-    spawnSync(
-      mysqld,
-      ["--no-defaults", "--initialize-insecure", `--datadir=${dataDir}`],
-      {
-        encoding: "utf8",
-      },
-    ).status,
-    0,
-    "MySQL initialization failed",
-  );
-  const port = await freePort();
-  daemon = spawn(
-    mysqld,
-    [
-      "--no-defaults",
-      `--datadir=${dataDir}`,
-      "--bind-address=127.0.0.1",
-      `--port=${port}`,
-      "--console",
-    ],
-    { stdio: "ignore" },
-  );
-  for (let attempt = 0; attempt < 150; attempt++) {
-    try {
-      root = await mysql.createConnection({
-        host: "127.0.0.1",
-        port,
-        user: "root",
-        connectTimeout: 1000,
-      });
-      break;
-    } catch {
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    }
-  }
-  assert.ok(root, "Disposable MySQL did not start");
+  fixture = await createDisposableFixture({ prefix: "daily-m2-mysql-" });
+  root = fixture.root;
   const password = randomBytes(24).toString("hex");
   for (const database of ["daily_empty", "daily_upgrade"]) {
     await root.query(`CREATE DATABASE ${database}`);
@@ -118,17 +54,10 @@ try {
   await root.query(
     "GRANT ALL PRIVILEGES ON daily_upgrade.* TO 'daily_test'@'127.0.0.1'",
   );
-  const env = (database) => ({
-    DAILY_DB_HOST: "127.0.0.1",
-    DAILY_DB_PORT: String(port),
-    DAILY_DB_NAME: database,
-    DAILY_DB_USER: "daily_test",
-    DAILY_DB_PASSWORD: password,
-    DAILY_DB_SSL_CA_PATH: join(dataDir, "ca.pem"),
-  });
+  const env = (database) => fixture.env(database, "daily_test", password);
 
-  console.log(`Empty migration: ${migrate(env("daily_empty"))}`);
-  console.log(`Repeat migration: ${migrate(env("daily_empty"))}`);
+  console.log(`Empty migration: ${fixture.migrate(env("daily_empty"))}`);
+  console.log(`Repeat migration: ${fixture.migrate(env("daily_empty"))}`);
   const [tables] = await root.query(
     "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'daily_empty' ORDER BY TABLE_NAME",
   );
@@ -235,8 +164,8 @@ try {
   await root.query(
     "INSERT INTO daily_upgrade.sessions (token_hash,account_id,expires_at) VALUES (RANDOM_BYTES(32),1,DATE_ADD(CURRENT_TIMESTAMP(3),INTERVAL 1 DAY))",
   );
-  console.log(`Upgrade migration: ${migrate(env("daily_upgrade"))}`);
-  console.log(`Repeat upgrade: ${migrate(env("daily_upgrade"))}`);
+  console.log(`Upgrade migration: ${fixture.migrate(env("daily_upgrade"))}`);
+  console.log(`Repeat upgrade: ${fixture.migrate(env("daily_upgrade"))}`);
   const [preserved] = await root.query(
     "SELECT (SELECT COUNT(*) FROM daily_upgrade.accounts) AS accounts, (SELECT COUNT(*) FROM daily_upgrade.sessions) AS sessions, (SELECT COUNT(*) FROM daily_upgrade.tasks) AS tasks",
   );
@@ -387,21 +316,5 @@ try {
     "Round-trip: checklist/divider JSON preserved; TODO completed_at=NULL; both account FKs reject missing identity",
   );
 } finally {
-  if (root) await root.end();
-  if (daemon) {
-    if (process.platform === "win32") {
-      spawnSync("taskkill.exe", ["/PID", String(daemon.pid), "/F", "/T"], {
-        stdio: "ignore",
-      });
-    } else {
-      daemon.kill();
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  await rm(dataDir, {
-    recursive: true,
-    force: true,
-    maxRetries: 10,
-    retryDelay: 300,
-  });
+  if (fixture) await fixture.close();
 }

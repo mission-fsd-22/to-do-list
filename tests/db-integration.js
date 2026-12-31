@@ -1,94 +1,15 @@
-import { spawn, spawnSync } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { randomBytes } from "node:crypto";
-import net from "node:net";
-import mysql from "mysql2/promise";
+import {
+  createDisposableFixture,
+  freePort,
+} from "./support/disposable-fixture.js";
 
-const mysqld =
-  process.env.DAILY_MYSQLD_PATH ||
-  "C:\\Program Files\\MySQL\\MySQL Server 8.4\\bin\\mysqld.exe";
-const dataDir = await mkdtemp(join(tmpdir(), "daily-m1-mysql-"));
-let daemon;
-let server;
+let fixture;
 let root;
 
-async function stopChild(child) {
-  if (!child) return;
-  if (process.platform === "win32") {
-    spawnSync("taskkill.exe", ["/PID", String(child.pid), "/F", "/T"], {
-      stdio: "ignore",
-    });
-  } else {
-    child.kill();
-  }
-  await new Promise((resolve) => setTimeout(resolve, 500));
-}
-
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const socket = net.createServer();
-    socket.once("error", reject);
-    socket.listen(0, "127.0.0.1", () => {
-      const value = socket.address().port;
-      socket.close(() => resolve(value));
-    });
-  });
-}
-
-function runNode(file, env) {
-  const result = spawnSync(process.execPath, [file], {
-    cwd: process.cwd(),
-    env: { ...process.env, ...env },
-    encoding: "utf8",
-  });
-  if (result.status !== 0) {
-    throw new Error(`${file}: ${result.stderr.trim()}`);
-  }
-  return result.stdout.trim();
-}
-
 try {
-  const initialized = spawnSync(
-    mysqld,
-    ["--no-defaults", "--initialize-insecure", `--datadir=${dataDir}`],
-    {
-      encoding: "utf8",
-    },
-  );
-  if (initialized.status !== 0)
-    throw new Error(`MySQL initialize: ${initialized.stderr}`);
-  const dbPort = await freePort();
-  daemon = spawn(
-    mysqld,
-    [
-      "--no-defaults",
-      `--datadir=${dataDir}`,
-      "--bind-address=127.0.0.1",
-      `--port=${dbPort}`,
-      "--console",
-    ],
-    {
-      stdio: "ignore",
-    },
-  );
-  let lastDbError;
-  for (let attempt = 0; attempt < 150; attempt++) {
-    try {
-      root = await mysql.createConnection({
-        host: "127.0.0.1",
-        port: dbPort,
-        user: "root",
-        connectTimeout: 1000,
-      });
-      break;
-    } catch (error) {
-      lastDbError = error.code;
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    }
-  }
-  if (!root) throw new Error(`Disposable MySQL did not start: ${lastDbError}`);
+  fixture = await createDisposableFixture({ prefix: "daily-m1-mysql-" });
+  root = fixture.root;
   const password = randomBytes(24).toString("hex");
   await root.query("CREATE DATABASE daily_test");
   await root.query("CREATE USER 'daily_test'@'127.0.0.1' IDENTIFIED BY ?", [
@@ -97,17 +18,11 @@ try {
   await root.query(
     "GRANT ALL PRIVILEGES ON daily_test.* TO 'daily_test'@'127.0.0.1'",
   );
-  const env = {
-    DAILY_DB_HOST: "127.0.0.1",
-    DAILY_DB_PORT: String(dbPort),
-    DAILY_DB_NAME: "daily_test",
-    DAILY_DB_USER: "daily_test",
-    DAILY_DB_PASSWORD: password,
-    DAILY_DB_SSL_CA_PATH: join(dataDir, "ca.pem"),
+  const env = fixture.env("daily_test", "daily_test", password, {
     DAILY_PORT: String(await freePort()),
-  };
-  console.log(runNode("src/migrate.js", env));
-  console.log(runNode("src/migrate.js", env));
+  });
+  console.log(fixture.migrate(env));
+  console.log(fixture.migrate(env));
   const [tables] = await root.query(
     "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'daily_test' ORDER BY TABLE_NAME",
   );
@@ -155,21 +70,9 @@ try {
   console.log(
     "Duplicate normalized email: rejected; temporary account removed",
   );
-  server = spawn(process.execPath, ["src/server.js"], {
-    cwd: process.cwd(),
-    env: { ...process.env, ...env },
-    stdio: "ignore",
-  });
-  let response;
-  for (let attempt = 0; attempt < 50; attempt++) {
-    try {
-      response = await fetch(`http://127.0.0.1:${env.DAILY_PORT}/health`);
-      break;
-    } catch {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-  }
-  if (response?.status !== 200 || (await response.json()).status !== "ready")
+  await fixture.startServer(env);
+  let response = await fetch(`http://127.0.0.1:${env.DAILY_PORT}/health`);
+  if (response.status !== 200 || (await response.json()).status !== "ready")
     throw new Error("Ready health failed");
   console.log("Health with MySQL: 200 ready");
   const [afterHealth] = await root.query(
@@ -414,12 +317,7 @@ try {
   const [beforeRestart] = await root.query(
     "SELECT COUNT(*) AS accounts FROM daily_test.accounts",
   );
-  await stopChild(server);
-  server = spawn(process.execPath, ["src/server.js"], {
-    cwd: process.cwd(),
-    env: { ...process.env, ...env },
-    stdio: "ignore",
-  });
+  await fixture.startServer(env);
   let freshLogin;
   for (let attempt = 0; attempt < 50; attempt++) {
     try {
@@ -446,10 +344,8 @@ try {
   if (response.status !== 404 || (await response.json()).error !== "not_found")
     throw new Error("Safe HTTP error failed");
   console.log("Unknown API route: 404 not_found, no configuration exposed");
-  await root.end();
+  await fixture.stopDatabase();
   root = null;
-  await stopChild(daemon);
-  daemon = null;
   const failedRegister = await api("/api/accounts", {
     method: "POST",
     body: profile("Carol", "carol@example.test"),
@@ -480,13 +376,5 @@ try {
     throw new Error("Outage health failed");
   console.log("Health after MySQL outage: 503 unavailable");
 } finally {
-  if (root) await root.end();
-  await stopChild(server);
-  await stopChild(daemon);
-  await rm(dataDir, {
-    recursive: true,
-    force: true,
-    maxRetries: 10,
-    retryDelay: 300,
-  });
+  if (fixture) await fixture.close();
 }

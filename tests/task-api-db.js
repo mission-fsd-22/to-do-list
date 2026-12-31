@@ -1,31 +1,16 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import net from "node:net";
-import mysql from "mysql2/promise";
+import {
+  createDisposableFixture,
+  freePort,
+} from "./support/disposable-fixture.js";
 import { createApp } from "../src/app.js";
 import { createDb } from "../src/db.js";
 import { changeProfile } from "../src/account-repository.js";
 
-const mysqld =
-  process.env.DAILY_MYSQLD_PATH ||
-  "C:\\Program Files\\MySQL\\MySQL Server 8.4\\bin\\mysqld.exe";
-const dataDir = await mkdtemp(join(tmpdir(), "daily-m2-api-"));
-let daemon;
+let disposable;
 let root;
 let pool;
-let server;
-
-async function freePort() {
-  const socket = net.createServer();
-  await new Promise((resolve) => socket.listen(0, "127.0.0.1", resolve));
-  const port = socket.address().port;
-  await new Promise((resolve) => socket.close(resolve));
-  return port;
-}
 
 const content = {
   format: "quill-delta",
@@ -49,38 +34,9 @@ const draft = {
 };
 
 try {
-  const initialized = spawnSync(
-    mysqld,
-    ["--no-defaults", "--initialize-insecure", `--datadir=${dataDir}`],
-    { encoding: "utf8" },
-  );
-  assert.equal(initialized.status, 0, initialized.stderr);
-  const dbPort = await freePort();
-  daemon = spawn(
-    mysqld,
-    [
-      "--no-defaults",
-      `--datadir=${dataDir}`,
-      "--bind-address=127.0.0.1",
-      `--port=${dbPort}`,
-      "--console",
-    ],
-    { stdio: "ignore" },
-  );
-  for (let attempt = 0; attempt < 150; attempt++) {
-    try {
-      root = await mysql.createConnection({
-        host: "127.0.0.1",
-        port: dbPort,
-        user: "root",
-        connectTimeout: 1000,
-      });
-      break;
-    } catch {
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    }
-  }
-  assert.ok(root, "Disposable MySQL did not start");
+  disposable = await createDisposableFixture({ prefix: "daily-m2-api-" });
+  root = disposable.root;
+  const dbPort = disposable.port;
   const password = randomBytes(24).toString("hex");
   await root.query("CREATE DATABASE daily_task_api");
   await root.query("CREATE USER 'daily_task_api'@'127.0.0.1' IDENTIFIED BY ?", [
@@ -89,21 +45,8 @@ try {
   await root.query(
     "GRANT ALL PRIVILEGES ON daily_task_api.* TO 'daily_task_api'@'127.0.0.1'",
   );
-  const env = {
-    ...process.env,
-    DAILY_DB_HOST: "127.0.0.1",
-    DAILY_DB_PORT: String(dbPort),
-    DAILY_DB_NAME: "daily_task_api",
-    DAILY_DB_USER: "daily_task_api",
-    DAILY_DB_PASSWORD: password,
-    DAILY_DB_SSL_CA_PATH: join(dataDir, "ca.pem"),
-  };
-  const migrated = spawnSync(process.execPath, ["src/migrate.js"], {
-    cwd: process.cwd(),
-    env,
-    encoding: "utf8",
-  });
-  assert.equal(migrated.status, 0, migrated.stderr);
+  const env = disposable.env("daily_task_api", "daily_task_api", password);
+  disposable.migrate(env);
   pool = createDb({
     db: {
       host: "127.0.0.1",
@@ -114,7 +57,7 @@ try {
     },
   });
   const port = await freePort();
-  server = createApp(pool).listen(port, "127.0.0.1");
+  await disposable.listen(createApp(pool), port);
   const base = `http://127.0.0.1:${port}`;
   async function api(
     path,
@@ -1369,21 +1312,7 @@ try {
     "Selected mutations: 1/50/51 bounds, two-account ownership, TODO/DONE, repeat, invalid/auth/origin/media failures and DB faults passed",
   );
 } finally {
-  if (server) await new Promise((resolve) => server.close(resolve));
+  if (disposable) await disposable.stopServer();
   if (pool) await pool.end();
-  if (root) await root.end();
-  if (daemon) {
-    if (process.platform === "win32")
-      spawnSync("taskkill.exe", ["/PID", String(daemon.pid), "/F", "/T"], {
-        stdio: "ignore",
-      });
-    else daemon.kill();
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  await rm(dataDir, {
-    recursive: true,
-    force: true,
-    maxRetries: 10,
-    retryDelay: 300,
-  });
+  if (disposable) await disposable.close();
 }
