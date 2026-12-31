@@ -500,6 +500,13 @@ test("M5-03B live route visuals and modal at responsive widths", async ({
       await expect(page.locator("#task-editor-save")).toBeEnabled();
       await expect(page.locator("#new")).toBeHidden();
       await expectPinnedFooter(height);
+      if (width === 902) {
+        const hint = await page
+          .locator("#task-editor-content + small")
+          .boundingBox();
+        const footer = await page.locator(".task-route-footer").boundingBox();
+        expect(hint.y + hint.height).toBeLessThanOrEqual(footer.y);
+      }
       if (width >= 1280) {
         const workspace = await page.locator("#workspace").boundingBox();
         const route = await page.locator(".task-route").boundingBox();
@@ -562,6 +569,13 @@ test("M5-03B live route visuals and modal at responsive widths", async ({
       await expect(page.locator("#task-editor-save")).toBeEnabled();
       await expect(page.locator("#new")).toBeHidden();
       await expectPinnedFooter(height);
+      if (width === 902) {
+        const hint = await page
+          .locator("#task-editor-content + small")
+          .boundingBox();
+        const footer = await page.locator(".task-route-footer").boundingBox();
+        expect(hint.y + hint.height).toBeLessThanOrEqual(footer.y);
+      }
       await capture(page, `m5-03b-edit-${width}-${theme}`);
       if (width === 520) {
         await page.evaluate(() =>

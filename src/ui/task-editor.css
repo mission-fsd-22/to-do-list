@@ -126,7 +126,7 @@ body:not([data-task-route="list"]) #workspace {
 }
 #task-editor-content .ql-editor {
   height: auto;
-  min-height: 270px;
+  min-height: 180px;
   padding: 17px 16px;
   line-height: 1.65;
   overflow-wrap: anywhere;
@@ -203,7 +203,7 @@ body:not([data-task-route="list"]) #workspace {
   bottom: 0;
   z-index: 1;
   margin-top: auto;
-  padding: 12px 0 max(16px, env(safe-area-inset-bottom));
+  padding: 8px 0 max(16px, env(safe-area-inset-bottom));
   background: var(--bg);
 }
 .task-mobile-meta {
