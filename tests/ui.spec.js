@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 let server;
 let base;
 const evidence = process.env.DAILY_UI_EVIDENCE_DIR;
+const captureMode = process.env.DAILY_UI_CAPTURE_MODE || "all";
 const source = resolve("requirements/UI/daily-workspace-quill-v12.html");
 const profile = { name: "Aditya", jobTitle: "Personal workspace" };
 
@@ -25,7 +26,13 @@ test.afterAll(async () => {
 });
 
 async function capture(page, name) {
-  if (evidence)
+  const baseline = name.includes("source-") || name.includes("-study-");
+  if (
+    evidence &&
+    (captureMode === "all" ||
+      (captureMode === "current" && !baseline) ||
+      (captureMode === "baseline" && baseline))
+  )
     await page.screenshot({
       path: resolve(evidence, `${name}.png`),
       fullPage: true,
@@ -33,7 +40,7 @@ async function capture(page, name) {
 }
 
 async function openVisualWorkspace(page, visualProfile = profile) {
-  // Only this browser page receives the visual profile; account-client remains
+  // Only this browser page receives the visual profile; main remains
   // the sole owner of the shell state after its profile bootstrap completes.
   await page.route("**/api/profile", (route) =>
     route.fulfill({ json: visualProfile }),
