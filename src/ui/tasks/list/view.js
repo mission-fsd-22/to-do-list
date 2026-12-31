@@ -1,6 +1,6 @@
 /* global document, window */
-import { localDay } from "./local-calendar.js";
-import { validTaskContent } from "./task-rich-content.js";
+import { localDay } from "../shared/local-calendar.js";
+import { validTaskContent } from "../shared/rich-content.js";
 
 const node = (tag, content, className) => {
   const element = document.createElement(tag);

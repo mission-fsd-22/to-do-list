@@ -1,6 +1,7 @@
 /* global window, document */
 import { test, expect } from "@playwright/test";
 import { randomBytes } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
   base,
@@ -14,6 +15,88 @@ import {
 } from "./support/live-harness.js";
 
 installLiveHarness(test);
+
+test("M6-04 single browser entry, owned assets and retired URLs", async ({
+  page,
+  request,
+}) => {
+  const loaded = new Map();
+  page.on("response", (response) => {
+    const url = new URL(response.url());
+    if (url.origin === base) loaded.set(url.pathname, response.status());
+  });
+  await page.goto(base);
+  await expect(page.locator("#welcome")).toBeVisible();
+  await expect(page.locator("#app .auth-screen")).toHaveCount(1);
+  expect(await page.locator('script[type="module"]').count()).toBe(1);
+  expect(await page.locator('script[type="module"]').getAttribute("src")).toBe(
+    "/main.js",
+  );
+
+  const active = [
+    "/main.js",
+    "/auth/client.js",
+    "/auth/view.js",
+    "/auth/styles.css",
+    "/settings/client.js",
+    "/settings/view.js",
+    "/settings/result.js",
+    "/settings/styles.css",
+    "/shell/view.js",
+    "/shell/styles.css",
+    "/styles/tokens.css",
+    "/shared/json-transport.js",
+    "/tasks/workspace.js",
+    "/tasks/routing.js",
+    "/tasks/actions/client.js",
+    "/tasks/actions/api.js",
+    "/tasks/list/view.js",
+    "/tasks/list/styles.css",
+    "/tasks/discovery/view.js",
+    "/tasks/discovery/styles.css",
+    "/tasks/editor/view.js",
+    "/tasks/editor/styles.css",
+    "/tasks/confirmation/view.js",
+    "/tasks/confirmation/styles.css",
+    "/tasks/shared/local-calendar.js",
+    "/tasks/shared/rich-content.js",
+    "/vendor/quill/quill.js",
+    "/vendor/quill/quill.snow.css",
+  ];
+  const retired = [
+    "/account-client.js",
+    "/daily.js",
+    "/daily.css",
+    "/task-client.js",
+    "/task-list.js",
+    "/task-list.css",
+    "/task-discovery-ui.js",
+    "/task-discovery-ui.css",
+    "/task-editor.js",
+    "/task-editor.css",
+    "/task-confirmation.js",
+    "/task-confirmation.css",
+    "/local-calendar.js",
+    "/task-rich-content.js",
+    "/json-transport.js",
+    "/settings-result.js",
+  ];
+  const table = [];
+  for (const path of ["/", "/new", "/1", "/1/edit", ...active, ...retired]) {
+    const response = await request.get(`${base}${path}`);
+    const expected = retired.includes(path) ? 404 : 200;
+    const status = response.status();
+    table.push({ path, status, loaded: loaded.get(path) ?? null });
+    expect(status, path).toBe(expected);
+  }
+  for (const path of active.filter((path) => !path.startsWith("/vendor/")))
+    expect(loaded.get(path), `loaded ${path}`).toBe(200);
+  if (evidence)
+    await writeFile(
+      resolve(evidence, "m6-04-url-status.json"),
+      JSON.stringify(table, null, 2),
+    );
+});
 
 test("M5-03C selected actions and detail deletion use one confirmed account-scoped request", async ({
   browser,
@@ -226,11 +309,8 @@ test("M5-03C fifty visible IDs and session loss keep server authority", async ({
     );
     await page.locator("#selectedDone").click();
     await expect(page.locator("#welcome")).toBeVisible();
-    expect(
-      await page.evaluate(async () =>
-        (await import("/account-client.js")).getTaskSelection(),
-      ),
-    ).toMatchObject({ selectedTaskIds: [] });
+    await expect(page.locator(".task-select:checked")).toHaveCount(0);
+    await expect(page.locator("#selectedActions")).toBeHidden();
   } finally {
     await removeDiscoveryFixtures([email]);
   }

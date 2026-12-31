@@ -171,7 +171,7 @@ test("Settings result kinds preserve UI policy when success copy changes", async
     viewport: { width: 1440, height: 900 },
   });
   const email = "settings-copy@example.test";
-  await page.route("**/account-client.js", async (route) => {
+  await page.route("**/settings/client.js", async (route) => {
     const response = await route.fetch();
     const body = (await response.text())
       .replace('"Profile saved."', '"Account details updated."')

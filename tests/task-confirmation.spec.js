@@ -19,10 +19,11 @@ test.afterAll(async () => {
 test("M5-03C shared delete modal returns intent without running mutation", async ({
   page,
 }) => {
-  await page.route("**/account-client.js", (route) => route.abort());
+  await page.route("**/main.js", (route) => route.abort());
   await page.goto(base);
   await page.evaluate(async () => {
-    const { createTaskConfirmation } = await import("/task-confirmation.js");
+    const { createTaskConfirmation } =
+      await import("/tasks/confirmation/view.js");
     const trigger = document.createElement("button");
     trigger.textContent = "Open confirmation";
     document.body.append(trigger);

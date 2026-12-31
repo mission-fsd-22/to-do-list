@@ -1,5 +1,7 @@
-/* global document, matchMedia, window */
-import { settingsResult, settingsResultKind } from "./settings-result.js";
+/* global document, matchMedia */
+import { settingsResult, settingsResultKind } from "../settings/result.js";
+import { authMarkup, bindAuthView } from "../auth/view.js";
+import { settingsMarkup, bindSettingsView } from "../settings/view.js";
 const menuIcon =
   '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>';
 const closeIcon =
@@ -10,29 +12,6 @@ const tasksIcon =
   '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1"/></svg>';
 const settingsIcon =
   '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/></svg>';
-
-function authMarkup() {
-  return `<section class="auth-screen" aria-label="Daily account"><div class="auth-card">
-    <div class="auth-brand">◈ Daily</div>
-    <div id="welcome"><h1>Selamat datang</h1><p class="muted">A little progress every day.</p>
-      <p class="welcome-login"><button class="primary" id="goLogin">Masuk</button></p>
-      <p class="welcome-register"><button id="goRegister">Daftar</button></p></div>
-    <form id="loginForm" hidden><h1>Masuk</h1>
-      <label>Email<input id="loginEmail" type="email" autocomplete="username" required></label>
-      <label>Password<input id="loginPassword" type="password" autocomplete="current-password" required></label>
-      <button class="primary">Masuk</button><button type="button" class="auth-link" id="loginRegister">Belum punya akun? Daftar</button>
-      <button type="button" class="auth-link" id="loginBack">Kembali</button></form>
-    <form id="registerForm" hidden><h1>Daftar</h1>
-      <label>Nama<input id="regName" autocomplete="name" required></label>
-      <label>Email<input id="regEmail" type="email" autocomplete="email" required></label>
-      <label>Jabatan<input id="regJob" autocomplete="organization-title" required></label>
-      <label>Password<input id="regPassword" type="password" autocomplete="new-password" minlength="12" required></label>
-      <label>Konfirmasi password<input id="regConfirm" type="password" autocomplete="new-password" minlength="12" required></label>
-      <button class="primary">Daftar</button><button type="button" class="auth-link" id="registerLogin">Sudah punya akun? Masuk</button>
-      <button type="button" class="auth-link" id="registerBack">Kembali</button></form>
-    <p id="authError" class="danger" role="alert"></p>
-  </div></section>`;
-}
 
 function shellMarkup() {
   return `<div class="mobile-bar"><button id="mobileMenu" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">${menuIcon}</button><strong>◈ Daily</strong></div>
@@ -46,13 +25,7 @@ function shellMarkup() {
       </nav><div class="profile" id="profile"></div><button id="logout" type="button">Keluar</button></aside>
     <main><header><div><small id="date"></small><h1 id="heading">My Tasks</h1><span class="muted">A little progress every day.</span></div><button class="primary" id="new" type="button">＋ New task</button></header>
       <section id="workspace"><p id="taskError" class="danger" role="alert"></p><div id="tasks" class="empty">No tasks match the current filters.</div></section>
-      <section id="settings" class="panel" hidden><h2>Profile</h2>
-        <form id="settingsProfile"><label for="username">Name</label><input id="username" autocomplete="name"><label for="job">Job title</label><input id="job" autocomplete="organization-title"><button id="saveProfile" class="primary">Save profile</button></form>
-        <p id="settingsMessage" role="status" aria-live="polite"></p>
-        <h2>Account</h2><p id="accountEmail"></p><button id="settingsLogout" type="button">Keluar</button>
-        <h2>Appearance</h2><button id="theme" type="button">Toggle light / dark</button>
-        <h2>Data</h2><button id="clear" class="danger" type="button">Delete all tasks</button>
-      </section>
+      ${settingsMarkup()}
     </main>`;
 }
 
@@ -175,42 +148,7 @@ export function createDailyUI(root, actions = {}) {
     actions.onSelectView?.(view);
   }
 
-  for (const [id, view] of Object.entries({
-    goLogin: "login",
-    goRegister: "register",
-    loginRegister: "register",
-    registerLogin: "login",
-    loginBack: "welcome",
-    registerBack: "welcome",
-  }))
-    get(id).addEventListener("click", () => selectView(view));
-
-  get("loginForm").addEventListener("submit", (event) => {
-    event.preventDefault();
-    actions.onSubmitLogin?.({
-      email: get("loginEmail").value.trim(),
-      password: get("loginPassword").value,
-    });
-  });
-  get("registerForm").addEventListener("submit", (event) => {
-    event.preventDefault();
-    const name = get("regName").value.trim();
-    const jobTitle = get("regJob").value.trim();
-    const password = get("regPassword").value;
-    const confirm = get("regConfirm").value;
-    let error = "";
-    if (!name || !jobTitle) error = "Nama dan jabatan wajib diisi.";
-    else if (password.length < 12) error = "Password minimal 12 karakter.";
-    else if (password !== confirm) error = "Konfirmasi password tidak cocok.";
-    if (error) return setState({ error });
-    setState({ error: null });
-    actions.onSubmitRegister?.({
-      name,
-      jobTitle,
-      email: get("regEmail").value.trim(),
-      password,
-    });
-  });
+  bindAuthView(get, selectView, setState, actions);
   get("mobileMenu").addEventListener("click", openDrawer);
   get("mobileClose").addEventListener("click", () => closeDrawer(true));
   get("drawerBackdrop").addEventListener("click", () => closeDrawer(true));
@@ -243,27 +181,7 @@ export function createDailyUI(root, actions = {}) {
         closeDrawer();
       }
     });
-  get("settingsProfile").addEventListener("submit", (event) => {
-    event.preventDefault();
-    const name = get("username").value.trim();
-    const jobTitle = get("job").value.trim();
-    if (!name || !jobTitle) {
-      setState({
-        settingsResult: settingsResult(
-          settingsResultKind.VALIDATION_ERROR,
-          "Name and job title are required.",
-        ),
-      });
-      return;
-    }
-    setState({ settingsResult: settingsResult() });
-    actions.onSaveProfile?.({ name, jobTitle });
-  });
-  get("theme").addEventListener("click", () => actions.onToggleTheme?.());
-  get("clear").addEventListener("click", () => {
-    if (window.confirm("Permanently delete all tasks?"))
-      actions.onDeleteAll?.();
-  });
+  bindSettingsView(get, setState, actions);
   mobileViewport.addEventListener("change", () => closeDrawer());
   document.addEventListener("keydown", (event) => {
     if (!document.body.classList.contains("drawer-open")) return;

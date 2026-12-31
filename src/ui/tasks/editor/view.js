@@ -4,8 +4,8 @@ import {
   loadTaskQuill,
   taskQuillFormats,
   validTaskContent,
-} from "./task-rich-content.js";
-import { localDay } from "./local-calendar.js";
+} from "../shared/rich-content.js";
+import { localDay } from "../shared/local-calendar.js";
 
 const time = (value) => {
   const date = new Date(value);

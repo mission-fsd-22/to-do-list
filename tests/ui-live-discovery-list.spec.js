@@ -528,13 +528,28 @@ test("M5-02 live cards, visible selection and responsive source regions", async 
         checked: card.querySelector(".task-select").checked,
       })),
     );
-    const selection = await page.evaluate(async () =>
-      (await import("/account-client.js")).getTaskSelection(),
-    );
+    const selection = await page.evaluate(() => ({
+      visibleTaskIds: [...document.querySelectorAll(".task-card")].map(
+        (card) => card.dataset.taskId,
+      ),
+      selectedTaskIds: [...document.querySelectorAll(".task-card")]
+        .filter((card) => card.querySelector(".task-select").checked)
+        .map((card) => card.dataset.taskId),
+      page: Number(
+        document
+          .querySelector("#pager .pager-controls span")
+          .textContent.split(" / ")[0],
+      ),
+      queryIdentity: `${document.querySelector("#search").value}|${document.querySelector("#activeFilters").textContent}`,
+    }));
     expect(selection.visibleTaskIds).toEqual(cards.map((card) => card.id));
     expect(selection.selectedTaskIds).toEqual(
       cards.filter((card) => card.checked).map((card) => card.id),
     );
+    if (selection.selectedTaskIds.length)
+      await expect(page.locator("#selectedCount")).toHaveText(
+        `${selection.selectedTaskIds.length} selected`,
+      );
     return selection;
   }
   const context = await browser.newContext({

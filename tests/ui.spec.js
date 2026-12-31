@@ -232,7 +232,7 @@ for (const viewport of [
 
 async function setVisualState(page, state) {
   await page.evaluate(async (next) => {
-    const { createDailyUI } = await import("/daily.js");
+    const { createDailyUI } = await import("/shell/view.js");
     createDailyUI(document.querySelector("#app")).setState(next);
   }, state);
 }
@@ -384,7 +384,8 @@ test.skip("shared browser calendar drives discovery and task create", async ({
       expect(range.get("toExclusive")).toBe(scenario.to);
       expect(
         await page.evaluate(async () => {
-          const { localMidnight } = await import("/local-calendar.js");
+          const { localMidnight } =
+            await import("/tasks/shared/local-calendar.js");
           return ["2026-02-30", "bad", "0999-12-31"].every((value) => {
             try {
               localMidnight(value);
