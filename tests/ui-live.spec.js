@@ -295,11 +295,21 @@ test("M5-03B live validation failure isolation and safe detail", async ({
     await owner
       .locator("#task-editor-title")
       .fill("<img src=x onerror=alert(1)>");
+    await owner.locator("#task-editor-save").click();
+    await expect(owner.locator("#task-editor-error")).toContainText("priority");
     await owner.locator("#task-editor-priority").selectOption("LOW");
     await owner.locator("#task-editor-due").fill("2020-01-01");
     await owner.locator("#task-editor-save").click();
     await expect(owner.locator("#task-editor-error")).toContainText("Due date");
     await owner.locator("#task-editor-due").fill("");
+    await owner
+      .locator("#task-editor-content .ql-editor")
+      .fill("D".repeat(30001));
+    await owner.locator("#task-editor-save").click();
+    await expect(owner.locator("#task-editor-error")).toContainText(
+      "unsupported content",
+    );
+    await owner.locator("#task-editor-content .ql-editor").fill("Safe detail");
     await owner.route("**/api/tasks", (route) =>
       route.request().method() === "POST"
         ? route.fulfill({ status: 503, json: { error: "service_unavailable" } })
@@ -339,6 +349,25 @@ test("M5-03B live validation failure isolation and safe detail", async ({
     );
     await owner.locator("#task-editor-status").click();
     await expect(owner.locator("#task-editor-status")).toHaveText("Done");
+    await owner.locator("#task-editor-edit").click();
+    await owner
+      .locator("#task-editor-title")
+      .fill("Edit failure retains value");
+    await owner.route(`**/api/tasks/${id}`, (route) =>
+      route.request().method() === "PUT"
+        ? route.fulfill({ status: 503, json: { error: "service_unavailable" } })
+        : route.continue(),
+    );
+    await owner.locator("#task-editor-save").click();
+    await expect(owner.locator("#task-editor-error")).toContainText(
+      "tidak tersedia",
+    );
+    await expect(owner.locator("#task-editor-title")).toHaveValue(
+      "Edit failure retains value",
+    );
+    await owner.unroute(`**/api/tasks/${id}`);
+    await owner.locator("#task-editor-cancel").click();
+    await owner.getByRole("button", { name: "Keluar tanpa menyimpan" }).click();
     const richTask = await owner.evaluate(async () => {
       const response = await fetch("/api/tasks", {
         method: "POST",
@@ -544,8 +573,25 @@ test("M5-03B live list context returns after detail", async ({ page }) => {
     }
   });
   await page.reload();
+  await page.locator("#sortToggle").click();
+  await page.locator("#sort").selectOption("title");
+  await page.locator("#sortOrder").selectOption("asc");
+  await page.locator("#filterToggle").click();
+  await page.locator("#priorityFilter").selectOption("LOW");
+  await page.locator("#applyFilters").click();
   await page.locator("#search").fill("Context");
   await expect(page.locator(".task-card")).toHaveCount(10);
+  await page.locator(".task-card").last().scrollIntoViewIfNeeded();
+  const scrollBefore = await page.evaluate(() => window.scrollY);
+  expect(scrollBefore).toBeGreaterThan(0);
+  await page.locator(".task-card").last().click();
+  await expect(page.locator("#task-editor-detail-title")).toContainText(
+    "Context",
+  );
+  await page.locator("#task-editor-back").click();
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeGreaterThan(0);
   await page.getByRole("button", { name: "Next page" }).click();
   await expect(page.locator(".task-card")).toHaveCount(2);
   const before = await page
@@ -556,6 +602,9 @@ test("M5-03B live list context returns after detail", async ({ page }) => {
   await expect(page).toHaveURL(new RegExp(`/${before}$`));
   await page.locator("#task-editor-back").click();
   await expect(page.locator("#search")).toHaveValue("Context");
+  await expect(page.locator("#priorityFilter")).toHaveValue("LOW");
+  await expect(page.locator("#sort")).toHaveValue("title");
+  await expect(page.locator("#sortOrder")).toHaveValue("asc");
   await expect(page.locator("#pager")).toContainText("11–12 of 12 tasks");
   await expect(page.locator(".task-card")).toHaveCount(2);
   await removeDiscoveryFixtures([email]);
@@ -657,6 +706,29 @@ test("M5-03B live dirty Forward preserves and follows original destination", asy
   await page.goForward();
   await page.getByRole("button", { name: "Keluar tanpa menyimpan" }).click();
   await expect(page).toHaveURL(/\/$/);
+  await removeDiscoveryFixtures([email]);
+});
+
+test("M5-03B live dirty reload requests native warning", async ({ page }) => {
+  const email = `route-reload-${randomBytes(5).toString("hex")}@example.test`;
+  await register(page, "Reload Owner", email, "Planner");
+  await login(page, email);
+  await page.locator("#new").click();
+  await page.locator("#task-editor-title").fill("Unsaved reload");
+  let beforeUnloadSeen = false;
+  page.on("dialog", async (dialog) => {
+    if (dialog.type() === "beforeunload") {
+      beforeUnloadSeen = true;
+      await dialog.dismiss();
+    }
+  });
+  await page.evaluate(() => window.location.reload());
+  await expect.poll(() => beforeUnloadSeen).toBe(true);
+  await expect(page.locator("#task-editor-title")).toHaveValue(
+    "Unsaved reload",
+  );
+  await page.locator("#task-editor-cancel").click();
+  await page.getByRole("button", { name: "Keluar tanpa menyimpan" }).click();
   await removeDiscoveryFixtures([email]);
 });
 
