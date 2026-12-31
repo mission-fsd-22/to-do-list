@@ -641,7 +641,15 @@ test("M5-03B live list context returns after detail", async ({ page }) => {
   await page.locator("#filterToggle").click();
   await page.locator("#priorityFilter").selectOption("LOW");
   await page.locator("#applyFilters").click();
+  const searchResponse = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      url.pathname === "/api/tasks" &&
+      url.searchParams.get("search") === "Context"
+    );
+  });
   await page.locator("#search").fill("Context");
+  await searchResponse;
   await expect(page.locator(".task-card")).toHaveCount(10);
   await page.locator(".task-card").last().scrollIntoViewIfNeeded();
   const scrollBefore = await page.evaluate(() => window.scrollY);
@@ -744,8 +752,12 @@ test("M5-03B live dirty Forward preserves and follows original destination", asy
   await expect(page).toHaveURL(/\/\d+$/);
   const id = page.url().split("/").at(-1);
   await page.locator("#task-editor-edit").click();
+  await page.locator('#nav button[data-page="My Tasks"]').click();
+  await expect(page).toHaveURL(/\/$/);
   await page.locator("#new").click();
   await expect(page).toHaveURL(/\/new$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/$/);
   await page.goBack();
   await expect(page).toHaveURL(new RegExp(`/${id}/edit$`));
   await page.locator("#task-editor-title").fill("Dirty edit");
@@ -756,6 +768,8 @@ test("M5-03B live dirty Forward preserves and follows original destination", asy
   await expect(page.locator("#task-editor-title")).toHaveValue("Dirty edit");
   await page.goForward();
   await page.getByRole("button", { name: "Keluar tanpa menyimpan" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.goForward();
   await expect(page).toHaveURL(/\/new$/);
   await page.locator('#nav button[data-page="My Tasks"]').click();
   await page.goBack();
