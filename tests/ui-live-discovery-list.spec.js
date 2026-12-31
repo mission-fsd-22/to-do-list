@@ -295,6 +295,39 @@ test.skip("discovery cards, criteria, paging and account reset use the live API"
   }
 });
 
+test("invalid date range keeps the current task results", async ({
+  browser,
+}) => {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  });
+  const email = "discovery-invalid-range@example.test";
+  try {
+    await register(page, "Range Owner", email, "Designer");
+    await login(page, email);
+    await page.locator("#new").click();
+    await page.locator("#task-editor-title").fill("Retained task");
+    await page.locator("#task-editor-priority").selectOption("LOW");
+    await page.locator("#task-editor-save").click();
+    await page.locator("#task-editor-back").click();
+    await expect(page.locator(".task-title")).toHaveText("Retained task");
+    await expect(page.locator("#pager")).toContainText("1 task");
+
+    await page.locator("#filterToggle").click();
+    await page.locator("#fromDate").fill("2026-12-30");
+    await page.locator("#toDate").fill("2026-12-29");
+    await page.locator("#applyFilters").click();
+
+    await expect(page.locator("#rangeError")).toHaveText(
+      "From date must not exceed To date.",
+    );
+    await expect(page.locator(".task-title")).toHaveText("Retained task");
+    await expect(page.locator("#pager")).toContainText("1 task");
+  } finally {
+    await page.close();
+  }
+});
+
 test("discovery rejects failed and stale responses without replacing current results", async ({
   browser,
 }) => {
