@@ -717,6 +717,7 @@ test("M5-02 live cards, visible selection and responsive source regions", async 
         await page.locator("#mobileMenu").click();
         await page.locator('#nav button[data-page="Settings"]').click();
         await page.locator("#theme").click();
+        await expect(page.locator("body")).toHaveClass(/dark/);
         await page.locator("#mobileMenu").click();
         await page.locator('#nav button[data-page="My Tasks"]').click();
       }
