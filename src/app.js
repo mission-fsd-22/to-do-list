@@ -44,11 +44,28 @@ import {
   revokeSession,
 } from "./account-repository.js";
 
+const reportOnlyPolicy =
+  "default-src 'none'; script-src 'self'; style-src-elem 'self'; style-src-attr 'none'; connect-src 'self'; img-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const documentRoute = /^\/[^/.]+(?:\/edit)?$/;
+
 export function createApp(pool, { cookieSecure = false } = {}) {
   const app = express();
   const failedLogins = new Map();
   app.disable("x-powered-by");
   app.use(express.json({ limit: "128kb" }));
+  app.use((request, response, next) => {
+    if (
+      (request.method === "GET" || request.method === "HEAD") &&
+      (request.path === "/" ||
+        request.path === "/index.html" ||
+        (documentRoute.test(request.path) &&
+          !request.path.startsWith("/api/") &&
+          request.path !== "/health"))
+    ) {
+      response.set("Content-Security-Policy-Report-Only", reportOnlyPolicy);
+    }
+    next();
+  });
   app.use(
     "/vendor/quill",
     express.static(
@@ -310,7 +327,7 @@ export function createApp(pool, { cookieSecure = false } = {}) {
       return response.status(503).json({ error: "service_unavailable" });
     }
   });
-  app.get(/^\/[^/.]+(?:\/edit)?$/, (request, response, next) => {
+  app.get(documentRoute, (request, response, next) => {
     if (request.path.startsWith("/api/") || request.path === "/health")
       return next();
     return response.sendFile(

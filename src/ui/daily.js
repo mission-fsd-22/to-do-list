@@ -15,8 +15,8 @@ function authMarkup() {
   return `<section class="auth-screen" aria-label="Daily account"><div class="auth-card">
     <div class="auth-brand">◈ Daily</div>
     <div id="welcome"><h1>Selamat datang</h1><p class="muted">A little progress every day.</p>
-      <p style="margin-top:24px"><button class="primary" id="goLogin">Masuk</button></p>
-      <p style="margin-top:10px"><button id="goRegister">Daftar</button></p></div>
+      <p class="welcome-login"><button class="primary" id="goLogin">Masuk</button></p>
+      <p class="welcome-register"><button id="goRegister">Daftar</button></p></div>
     <form id="loginForm" hidden><h1>Masuk</h1>
       <label>Email<input id="loginEmail" type="email" autocomplete="username" required></label>
       <label>Password<input id="loginPassword" type="password" autocomplete="current-password" required></label>
@@ -40,7 +40,7 @@ function shellMarkup() {
     <aside id="sidebar" aria-label="Workspace sidebar"><div class="sidebar-head"><h2>◈ Daily</h2>
       <button id="sidebarToggle" aria-label="Collapse sidebar" title="Collapse sidebar" aria-expanded="true" aria-controls="sidebar">${collapseIcon}</button>
       <button id="mobileClose" aria-label="Close menu">${closeIcon}</button></div>
-      <small>WORKSPACE</small><nav id="nav" aria-label="Workspace navigation" style="display:contents">
+      <small>WORKSPACE</small><nav id="nav" aria-label="Workspace navigation" class="workspace-nav">
         <button class="active" aria-current="page" aria-label="My Tasks" title="My Tasks" type="button" data-page="My Tasks"><span class="nav-icon" aria-hidden="true">${tasksIcon}</span><span class="nav-label">My Tasks</span></button>
         <button aria-label="Settings" title="Settings" type="button" data-page="Settings"><span class="nav-icon" aria-hidden="true">${settingsIcon}</span><span class="nav-label">Settings</span></button>
       </nav><div class="profile" id="profile"></div><button id="logout" type="button">Keluar</button></aside>

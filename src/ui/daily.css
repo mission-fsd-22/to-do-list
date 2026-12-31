@@ -108,6 +108,12 @@ p {
 .auth-card p {
   margin: 0;
 }
+#welcome .welcome-login {
+  margin-top: 24px;
+}
+#welcome .welcome-register {
+  margin-top: 10px;
+}
 .auth-card form {
   display: grid;
   gap: 14px;
@@ -173,6 +179,9 @@ aside button {
   text-align: left;
   background: transparent;
   border: 0;
+}
+.workspace-nav {
+  display: contents;
 }
 #nav button {
   display: flex;
