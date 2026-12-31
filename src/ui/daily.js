@@ -130,7 +130,7 @@ export function createDailyUI(root, actions = {}) {
     }
     get("heading").textContent =
       state.page === "Settings" ? "Settings" : "My Tasks";
-    get("new").hidden = state.page === "Settings" || state.route === "new";
+    get("new").hidden = state.page !== "My Tasks" || state.route !== "list";
     document.body.dataset.taskRoute = state.route;
     get("workspace").hidden = state.page === "Settings";
     get("settings").hidden = state.page !== "Settings";

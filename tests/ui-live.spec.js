@@ -433,6 +433,11 @@ test("M5-03B live validation failure isolation and safe detail", async ({
 test("M5-03B live route visuals and modal at responsive widths", async ({
   page,
 }) => {
+  async function expectPinnedFooter(height) {
+    const footer = await page.locator(".task-route-footer").boundingBox();
+    expect(footer).not.toBeNull();
+    expect(Math.abs(footer.y + footer.height - height)).toBeLessThanOrEqual(2);
+  }
   const email = `route-visual-${randomBytes(5).toString("hex")}@example.test`;
   await register(page, "Aditya", email, "Personal workspace");
   await login(page, email);
@@ -473,8 +478,9 @@ test("M5-03B live route visuals and modal at responsive widths", async ({
   });
   const id = String(sample.id);
   await page.reload();
-  for (const width of [320, 390, 1280]) {
-    await page.setViewportSize({ width, height: 900 });
+  for (const width of [320, 390, 520, 902, 1280, 1920]) {
+    const height = width === 520 || width === 902 ? 782 : 900;
+    await page.setViewportSize({ width, height });
     for (const theme of ["light", "dark"]) {
       if (
         (await page.locator("body").getAttribute("class")).includes("dark") !==
@@ -489,8 +495,23 @@ test("M5-03B live route visuals and modal at responsive widths", async ({
         if (width <= 700) await page.locator("#mobileMenu").click();
         await page.locator('#nav button[data-page="My Tasks"]').click();
       }
+      await expect(page.locator("#new")).toBeVisible();
       await page.locator("#new").click();
       await expect(page.locator("#task-editor-save")).toBeEnabled();
+      await expect(page.locator("#new")).toBeHidden();
+      await expectPinnedFooter(height);
+      if (width >= 1280) {
+        const workspace = await page.locator("#workspace").boundingBox();
+        const route = await page.locator(".task-route").boundingBox();
+        expect(Math.abs(route.width - workspace.width)).toBeLessThanOrEqual(2);
+        expect(
+          Math.abs(workspace.x + workspace.width - width * 0.95),
+        ).toBeLessThanOrEqual(2);
+      }
+      if (width === 520)
+        expect(
+          await page.evaluate(() => document.documentElement.scrollHeight),
+        ).toBeLessThanOrEqual(height + 2);
       await capture(page, `m5-03b-new-${width}-${theme}`);
       await page.locator("#task-editor-title").fill("Visual task");
       await page.locator("#task-editor-cancel").click();
@@ -503,13 +524,54 @@ test("M5-03B live route visuals and modal at responsive widths", async ({
       await expect(page.locator("#task-editor-detail-title")).toHaveText(
         "Prepare presentation",
       );
+      await expect(page.locator("#new")).toBeHidden();
+      await expectPinnedFooter(height);
+      if (width <= 700) {
+        const content = await page
+          .locator("#task-editor-content")
+          .boundingBox();
+        const metadata = await page
+          .locator(".task-detail .task-mobile-meta")
+          .boundingBox();
+        const created = await page
+          .locator("#task-editor-mobile-created")
+          .boundingBox();
+        const modified = await page
+          .locator("#task-editor-mobile-modified")
+          .boundingBox();
+        const author = await page
+          .locator("#task-editor-mobile-author")
+          .boundingBox();
+        expect(metadata.y).toBeGreaterThanOrEqual(content.y + content.height);
+        expect(Math.abs(created.y - modified.y)).toBeLessThanOrEqual(2);
+        expect(author.y).toBeGreaterThan(created.y);
+        if (width >= 390) {
+          const footer = await page.locator(".task-route-footer").boundingBox();
+          expect(author.y + author.height).toBeLessThanOrEqual(footer.y);
+        }
+      } else {
+        await expect(
+          page.locator(".task-detail .task-mobile-meta"),
+        ).toBeHidden();
+      }
       await capture(page, `m5-03b-view-${width}-${theme}`);
       await page.locator("#task-editor-edit").click();
       await expect(page.locator("#task-editor-title")).toHaveValue(
         "Prepare presentation",
       );
       await expect(page.locator("#task-editor-save")).toBeEnabled();
+      await expect(page.locator("#new")).toBeHidden();
+      await expectPinnedFooter(height);
       await capture(page, `m5-03b-edit-${width}-${theme}`);
+      if (width === 520) {
+        await page.evaluate(() =>
+          window.scrollTo(0, document.documentElement.scrollHeight),
+        );
+        await expectPinnedFooter(height);
+        const meta = await page.locator(".task-mobile-meta").boundingBox();
+        const footer = await page.locator(".task-route-footer").boundingBox();
+        expect(meta.y + meta.height).toBeLessThanOrEqual(footer.y + 2);
+      }
       await page.locator("#task-editor-cancel").click();
       await page.locator("#task-editor-back").click();
       expect(

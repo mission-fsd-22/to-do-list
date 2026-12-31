@@ -237,6 +237,7 @@ export function createTaskEditor(
       <div class="task-detail-badges"><span id="task-editor-status-value"></span><span id="task-editor-priority-value"></span></div>
       <div class="task-route-properties">${meta("Priority", "priority-detail")}${meta("Start date", "start-value")}${meta("Due date", "due-value")}${meta("Created date", "created")}${meta("Modified date", "modified")}${meta("Modified by", "author")}</div>
       <h2>Details</h2><div id="task-editor-content"></div><span id="task-editor-error" class="danger" role="alert"></span>
+      <div class="task-mobile-meta">${meta("Created date", "mobile-created")}${meta("Modified date", "mobile-modified")}${meta("Modified by", "mobile-author")}</div>
       <div class="task-route-footer"><button type="button" id="task-editor-back">Back to tasks</button><button type="button" id="task-editor-edit">Edit</button><button type="button" class="primary" id="task-editor-status"></button></div></section>`;
     get("detail-title").textContent = task.title;
     get("status-value").textContent = task.status === "DONE" ? "Done" : "To Do";
