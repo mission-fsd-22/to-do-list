@@ -134,6 +134,7 @@ ui = createDailyUI(document.querySelector("#app"), {
     submit("/api/sessions", body, async () => {
       await profile();
     }),
+  onNavigate: (page) => tasks.navigatePage(page),
   onSignOut: async () => {
     if (pending) return;
     pending = true;
@@ -211,6 +212,7 @@ ui = createDailyUI(document.querySelector("#app"), {
     }),
 });
 tasks = createTaskWorkspace(document.querySelector("#app"), {
+  onRouteChange: ({ route, page }) => ui.setState({ route, page }),
   onSessionLost: () => {
     generation++;
     clearSession("Sesi berakhir. Silakan masuk kembali.");

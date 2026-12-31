@@ -310,6 +310,13 @@ export function createApp(pool, { cookieSecure = false } = {}) {
       return response.status(503).json({ error: "service_unavailable" });
     }
   });
+  app.get(/^\/[^/.]+(?:\/edit)?$/, (request, response, next) => {
+    if (request.path.startsWith("/api/") || request.path === "/health")
+      return next();
+    return response.sendFile(
+      fileURLToPath(new URL("./ui/index.html", import.meta.url)),
+    );
+  });
   app.use((_request, response) =>
     response.status(404).json({ error: "not_found" }),
   );

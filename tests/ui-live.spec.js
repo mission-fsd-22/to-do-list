@@ -18,6 +18,7 @@ let daemon;
 let server;
 let root;
 let base;
+let dbPort;
 
 async function freePort() {
   const socket = net.createServer();
@@ -89,7 +90,7 @@ test.beforeAll(async () => {
     { encoding: "utf8" },
   );
   if (init.status !== 0) throw new Error(init.stderr);
-  const dbPort = await freePort();
+  dbPort = await freePort();
   daemon = spawn(
     mysqld,
     [
@@ -166,6 +167,499 @@ test.afterAll(async () => {
     });
 });
 
+test("M5-03B live routes create edit detail and dirty history", async ({
+  page,
+}) => {
+  const email = `route-${randomBytes(5).toString("hex")}@example.test`;
+  await register(page, "Route Owner", email, "Planner");
+  await login(page, email);
+  await expect(page.locator(".task-card")).toHaveCount(0);
+  await page.locator("#new").click();
+  await expect(page).toHaveURL(/\/new$/);
+  await expect(page.locator("#task-editor-title")).toBeFocused();
+  await expect(page.locator("#task-editor-start")).toHaveValue(
+    await page.evaluate(() => {
+      const date = new Date();
+      return [
+        date.getFullYear(),
+        String(date.getMonth() + 1).padStart(2, "0"),
+        String(date.getDate()).padStart(2, "0"),
+      ].join("-");
+    }),
+  );
+  await page.locator("#task-editor-title").fill("Route task");
+  await page.locator("#task-editor-priority").selectOption("HIGH");
+  await page.locator("#task-editor-content .ql-editor").fill("Rich detail");
+  await page.goBack();
+  await expect(page.locator(".task-confirmation")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Tetap di sini" }),
+  ).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(
+    page.getByRole("button", { name: "Keluar tanpa menyimpan" }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("button", { name: "Tetap di sini" }),
+  ).toBeFocused();
+  await page.getByRole("button", { name: "Tetap di sini" }).click();
+  await expect(page).toHaveURL(/\/new$/);
+  await expect(page.locator("#task-editor-content .ql-editor")).toContainText(
+    "Rich detail",
+  );
+  await page.goBack();
+  await page.getByRole("button", { name: "Keluar tanpa menyimpan" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.goForward();
+  await expect(page).toHaveURL(/\/new$/);
+  await page.locator("#task-editor-title").fill("Route task");
+  await page.locator("#task-editor-priority").selectOption("HIGH");
+  await page.locator("#task-editor-content .ql-editor").fill("Rich detail");
+  await page.locator("#task-editor-save").click();
+  await expect(page).toHaveURL(/\/\d+$/);
+  await expect(page.locator("#task-editor-detail-title")).toHaveText(
+    "Route task",
+  );
+  await expect(page.locator(".task-detail .ql-editor")).toContainText(
+    "Rich detail",
+  );
+  const id = page.url().split("/").at(-1);
+  await page.reload();
+  await expect(page.locator("#task-editor-detail-title")).toHaveText(
+    "Route task",
+  );
+  await page.locator("#task-editor-status").click();
+  await expect(page.locator("#task-editor-status")).toHaveText("Move to To Do");
+  await page.locator("#task-editor-edit").click();
+  await expect(page).toHaveURL(new RegExp(`/${id}/edit$`));
+  await expect(page.locator("#task-editor-title")).toHaveValue("Route task");
+  await page.reload();
+  await expect(page.locator("#task-editor-title")).toHaveValue("Route task");
+  await page.locator("#task-editor-title").fill("Edited route task");
+  await page.locator("#task-editor-cancel").click();
+  await expect(page.locator(".task-confirmation")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#task-editor-title")).toHaveValue(
+    "Edited route task",
+  );
+  await page.goBack();
+  await expect(page.locator(".task-confirmation")).toBeVisible();
+  await page.getByRole("button", { name: "Tetap di sini" }).click();
+  await expect(page).toHaveURL(new RegExp(`/${id}/edit$`));
+  await expect(page.locator("#task-editor-title")).toHaveValue(
+    "Edited route task",
+  );
+  await page.goBack();
+  await page.getByRole("button", { name: "Keluar tanpa menyimpan" }).click();
+  await expect(page).toHaveURL(new RegExp(`/${id}$`));
+  await page.goForward();
+  await expect(page.locator("#task-editor-title")).toHaveValue("Route task");
+  await page.locator("#task-editor-title").fill("Edited route task");
+  await page.locator("#task-editor-save").click();
+  await expect(page).toHaveURL(new RegExp(`/${id}$`));
+  await expect(page.locator("#task-editor-detail-title")).toHaveText(
+    "Edited route task",
+  );
+  await page.locator("#task-editor-back").click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator(".task-card")).toHaveCount(1);
+  await page.locator(".task-card").click();
+  await expect(page).toHaveURL(new RegExp(`/${id}$`));
+  const [stored] = await root.query(
+    "SELECT title, priority, status, content FROM daily_test.tasks WHERE id = ?",
+    [id],
+  );
+  expect(stored[0].title).toBe("Edited route task");
+  expect(stored[0].priority).toBe("HIGH");
+  expect(stored[0].status).toBe("DONE");
+  expect(JSON.stringify(stored[0].content)).toContain("Rich detail");
+  await page.goto(`${base}/99999999999999999999`);
+  await expect(page.locator(".task-unavailable")).toBeVisible();
+  await removeDiscoveryFixtures([email]);
+});
+
+test("M5-03B live validation failure isolation and safe detail", async ({
+  browser,
+}) => {
+  const owner = await browser.newPage();
+  const outsider = await browser.newPage();
+  const emailA = `route-a-${randomBytes(5).toString("hex")}@example.test`;
+  const emailB = `route-b-${randomBytes(5).toString("hex")}@example.test`;
+  try {
+    await register(owner, "Owner", emailA, "Planner");
+    await login(owner, emailA);
+    await owner.locator("#new").click();
+    await owner.locator("#task-editor-save").click();
+    await expect(owner.locator("#task-editor-error")).toContainText("Title");
+    await owner
+      .locator("#task-editor-title")
+      .fill("<img src=x onerror=alert(1)>");
+    await owner.locator("#task-editor-priority").selectOption("LOW");
+    await owner.locator("#task-editor-due").fill("2020-01-01");
+    await owner.locator("#task-editor-save").click();
+    await expect(owner.locator("#task-editor-error")).toContainText("Due date");
+    await owner.locator("#task-editor-due").fill("");
+    await owner.route("**/api/tasks", (route) =>
+      route.request().method() === "POST"
+        ? route.fulfill({ status: 503, json: { error: "service_unavailable" } })
+        : route.continue(),
+    );
+    await owner.locator("#task-editor-save").click();
+    await expect(owner.locator("#task-editor-error")).toContainText(
+      "tidak tersedia",
+    );
+    await expect(owner.locator("#task-editor-title")).toHaveValue(
+      "<img src=x onerror=alert(1)>",
+    );
+    await owner.unroute("**/api/tasks");
+    let createCalls = 0;
+    await owner.route("**/api/tasks", async (route) => {
+      if (route.request().method() === "POST") {
+        createCalls++;
+        await new Promise((done) => setTimeout(done, 200));
+      }
+      await route.continue();
+    });
+    await owner.locator("#task-editor-form").evaluate((form) => {
+      form.requestSubmit();
+      form.requestSubmit();
+    });
+    await expect(owner).toHaveURL(/\/\d+$/);
+    expect(createCalls).toBe(1);
+    await owner.unroute("**/api/tasks");
+    const id = owner.url().split("/").at(-1);
+    await expect(owner.locator("#task-editor-detail-title")).toHaveText(
+      "<img src=x onerror=alert(1)>",
+    );
+    await expect(owner.locator(".task-detail img")).toHaveCount(0);
+    await owner.locator("#task-editor-status").click();
+    await expect(owner.locator("#task-editor-status")).toHaveText(
+      "Move to To Do",
+    );
+    await owner.locator("#task-editor-status").click();
+    await expect(owner.locator("#task-editor-status")).toHaveText("Done");
+    const richTask = await owner.evaluate(async () => {
+      const response = await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: "Checklist detail",
+          priority: "MEDIUM",
+          status: "TODO",
+          startDate: null,
+          dueDate: null,
+          content: {
+            format: "quill-delta",
+            version: 1,
+            data: {
+              ops: [
+                {
+                  insert: "Safe <img src=x>\n",
+                  attributes: { list: "unchecked" },
+                },
+              ],
+            },
+          },
+        }),
+      });
+      if (!response.ok) throw new Error("rich fixture failed");
+      return response.json();
+    });
+    await owner.goto(`${base}/${richTask.id}`);
+    await expect(owner.locator(".task-detail .ql-editor")).toContainText(
+      "Safe <img src=x>",
+    );
+    await expect(owner.locator(".task-detail img")).toHaveCount(0);
+    await expect(owner.locator(".task-detail .ql-editor")).toHaveAttribute(
+      "contenteditable",
+      "false",
+    );
+    await expect(owner.locator(".task-detail .ql-ui")).toHaveCSS(
+      "pointer-events",
+      "none",
+    );
+    expect(
+      await owner.evaluate(async (taskId) => {
+        const response = await fetch(`/api/tasks/${taskId}`);
+        return (await response.json()).content.data.ops;
+      }, richTask.id),
+    ).toEqual(richTask.content.data.ops);
+    await register(outsider, "Other", emailB, "Planner");
+    await login(outsider, emailB);
+    await outsider.goto(`${base}/${id}`);
+    await expect(outsider.locator(".task-unavailable")).toBeVisible();
+    await outsider.goto(`${base}/${id}/edit`);
+    await expect(outsider.locator(".task-unavailable")).toBeVisible();
+    await expect(outsider.locator("#task-editor-title")).toHaveCount(0);
+    await outsider.goto(`${base}/not-an-id`);
+    await expect(outsider.locator(".task-unavailable")).toBeVisible();
+  } finally {
+    await owner.close();
+    await outsider.close();
+    await removeDiscoveryFixtures([emailA, emailB]);
+  }
+});
+
+test("M5-03B live route visuals and modal at responsive widths", async ({
+  page,
+}) => {
+  const email = `route-visual-${randomBytes(5).toString("hex")}@example.test`;
+  await register(page, "Aditya", email, "Personal workspace");
+  await login(page, email);
+  const sample = await page.evaluate(async () => {
+    const response = await fetch("/api/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "Prepare presentation",
+        priority: "MEDIUM",
+        status: "TODO",
+        startDate: "2026-12-28",
+        dueDate: "2026-12-29",
+        content: {
+          format: "quill-delta",
+          version: 1,
+          data: {
+            ops: [
+              { insert: "Presentation plan" },
+              { insert: "\n", attributes: { header: 2 } },
+              {
+                insert:
+                  "Finish the opening slides, check the figures, and send the deck to the team for review.\n",
+              },
+              { insert: "Outline the story" },
+              { insert: "\n", attributes: { list: "checked" } },
+              { insert: "Review the figures" },
+              { insert: "\n", attributes: { list: "unchecked" } },
+              { insert: "Share the draft" },
+              { insert: "\n", attributes: { list: "unchecked" } },
+            ],
+          },
+        },
+      }),
+    });
+    if (!response.ok) throw new Error("visual fixture failed");
+    return response.json();
+  });
+  const id = String(sample.id);
+  await page.reload();
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const theme of ["light", "dark"]) {
+      if (
+        (await page.locator("body").getAttribute("class")).includes("dark") !==
+        (theme === "dark")
+      ) {
+        if (width <= 700) await page.locator("#mobileMenu").click();
+        await page.locator('#nav button[data-page="Settings"]').click();
+        await page.locator("#theme").click();
+        await expect(page.locator("body")).toHaveClass(
+          theme === "dark" ? /dark/ : /^(?!.*dark)/,
+        );
+        if (width <= 700) await page.locator("#mobileMenu").click();
+        await page.locator('#nav button[data-page="My Tasks"]').click();
+      }
+      await page.locator("#new").click();
+      await expect(page.locator("#task-editor-save")).toBeEnabled();
+      await capture(page, `m5-03b-new-${width}-${theme}`);
+      await page.locator("#task-editor-title").fill("Visual task");
+      await page.locator("#task-editor-cancel").click();
+      await expect(page.locator(".task-confirmation")).toBeVisible();
+      await capture(page, `m5-03b-dirty-${width}-${theme}`);
+      await page
+        .getByRole("button", { name: "Keluar tanpa menyimpan" })
+        .click();
+      await page.goto(`${base}/${id}`);
+      await expect(page.locator("#task-editor-detail-title")).toHaveText(
+        "Prepare presentation",
+      );
+      await capture(page, `m5-03b-view-${width}-${theme}`);
+      await page.locator("#task-editor-edit").click();
+      await expect(page.locator("#task-editor-title")).toHaveValue(
+        "Prepare presentation",
+      );
+      await expect(page.locator("#task-editor-save")).toBeEnabled();
+      await capture(page, `m5-03b-edit-${width}-${theme}`);
+      await page.locator("#task-editor-cancel").click();
+      await page.locator("#task-editor-back").click();
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      ).toBe(true);
+    }
+  }
+  await removeDiscoveryFixtures([email]);
+});
+
+test("M5-03B live Quill failure blocks route save and session expiry clears draft", async ({
+  page,
+}) => {
+  const email = `route-assets-${randomBytes(5).toString("hex")}@example.test`;
+  await register(page, "Asset Owner", email, "Planner");
+  await login(page, email);
+  await page.route("**/vendor/quill/quill.js", (route) => route.abort());
+  await page.goto(`${base}/new`);
+  await expect(page.locator("#task-editor-error")).toContainText("unavailable");
+  await expect(page.locator("#task-editor-save")).toBeDisabled();
+  await page.unroute("**/vendor/quill/quill.js");
+  await page.reload();
+  await expect(page.locator("#task-editor-save")).toBeEnabled();
+  await page.locator("#task-editor-title").fill("Protected draft");
+  await page.route("**/api/tasks?*", (route) =>
+    route.fulfill({ status: 401, json: { error: "session_required" } }),
+  );
+  await page.locator("#task-editor-cancel").click();
+  await expect(page.locator(".task-confirmation")).toBeVisible();
+  await page.getByRole("button", { name: "Keluar tanpa menyimpan" }).click();
+  await expect(page.locator("#welcome")).toBeVisible();
+  await expect(page.locator("#task-editor-title")).toHaveCount(0);
+  await removeDiscoveryFixtures([email]);
+});
+
+test("M5-03B live list context returns after detail", async ({ page }) => {
+  const email = `route-list-${randomBytes(5).toString("hex")}@example.test`;
+  await register(page, "List Owner", email, "Planner");
+  await login(page, email);
+  await page.evaluate(async () => {
+    for (let index = 0; index < 12; index++) {
+      const response = await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: `Context ${index}`,
+          priority: "LOW",
+          status: "TODO",
+          startDate: null,
+          dueDate: null,
+          content: {
+            format: "quill-delta",
+            version: 1,
+            data: { ops: [{ insert: "Note\n" }] },
+          },
+        }),
+      });
+      if (!response.ok) throw new Error("fixture task failed");
+    }
+  });
+  await page.reload();
+  await page.locator("#search").fill("Context");
+  await expect(page.locator(".task-card")).toHaveCount(10);
+  await page.getByRole("button", { name: "Next page" }).click();
+  await expect(page.locator(".task-card")).toHaveCount(2);
+  const before = await page
+    .locator(".task-card")
+    .first()
+    .getAttribute("data-task-id");
+  await page.locator(".task-card").first().click();
+  await expect(page).toHaveURL(new RegExp(`/${before}$`));
+  await page.locator("#task-editor-back").click();
+  await expect(page.locator("#search")).toHaveValue("Context");
+  await expect(page.locator("#pager")).toContainText("11–12 of 12 tasks");
+  await expect(page.locator(".task-card")).toHaveCount(2);
+  await removeDiscoveryFixtures([email]);
+});
+
+test("M5-03B live long title and Delta fit detail and edit", async ({
+  page,
+}) => {
+  const email = `route-long-${randomBytes(5).toString("hex")}@example.test`;
+  await register(page, "Long Owner", email, "Planner");
+  await login(page, email);
+  const task = await page.evaluate(async () => {
+    const response = await fetch("/api/tasks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: "T".repeat(255),
+        priority: "HIGH",
+        status: "TODO",
+        startDate: null,
+        dueDate: null,
+        content: {
+          format: "quill-delta",
+          version: 1,
+          data: { ops: [{ insert: `${"W".repeat(29999)}\n` }] },
+        },
+      }),
+    });
+    if (!response.ok) throw new Error("long fixture failed");
+    return response.json();
+  });
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${base}/${task.id}`);
+    await expect(page.locator("#task-editor-detail-title")).toHaveText(
+      "T".repeat(255),
+    );
+    await expect(page.locator(".task-detail .ql-editor")).toContainText(
+      "W".repeat(200),
+    );
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    if (evidence)
+      await page.screenshot({
+        path: resolve(evidence, `m5-03b-long-view-${width}.png`),
+      });
+    await page.locator("#task-editor-edit").click();
+    await expect(page.locator("#task-editor-save")).toBeEnabled();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    if (evidence)
+      await page.screenshot({
+        path: resolve(evidence, `m5-03b-long-edit-${width}.png`),
+      });
+  }
+  await removeDiscoveryFixtures([email]);
+});
+
+test("M5-03B live dirty Forward preserves and follows original destination", async ({
+  page,
+}) => {
+  const email = `route-forward-${randomBytes(5).toString("hex")}@example.test`;
+  await register(page, "Forward Owner", email, "Planner");
+  await login(page, email);
+  await page.locator("#new").click();
+  await page.locator("#task-editor-title").fill("Forward task");
+  await page.locator("#task-editor-priority").selectOption("LOW");
+  await page.locator("#task-editor-save").click();
+  await expect(page).toHaveURL(/\/\d+$/);
+  const id = page.url().split("/").at(-1);
+  await page.locator("#task-editor-edit").click();
+  await page.locator("#new").click();
+  await expect(page).toHaveURL(/\/new$/);
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/${id}/edit$`));
+  await page.locator("#task-editor-title").fill("Dirty edit");
+  await page.goForward();
+  await expect(page.locator(".task-confirmation")).toBeVisible();
+  await page.getByRole("button", { name: "Tetap di sini" }).click();
+  await expect(page).toHaveURL(new RegExp(`/${id}/edit$`));
+  await expect(page.locator("#task-editor-title")).toHaveValue("Dirty edit");
+  await page.goForward();
+  await page.getByRole("button", { name: "Keluar tanpa menyimpan" }).click();
+  await expect(page).toHaveURL(/\/new$/);
+  await page.locator('#nav button[data-page="My Tasks"]').click();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/new$/);
+  await page.locator("#task-editor-title").fill("Dirty again");
+  await page.goForward();
+  await expect(page.locator(".task-confirmation")).toBeVisible();
+  await page.getByRole("button", { name: "Tetap di sini" }).click();
+  await expect(page.locator("#task-editor-title")).toHaveValue("Dirty again");
+  await page.goForward();
+  await page.getByRole("button", { name: "Keluar tanpa menyimpan" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await removeDiscoveryFixtures([email]);
+});
+
 for (const viewport of [
   { name: "desktop", width: 1440, height: 900 },
   { name: "mobile", width: 390, height: 844 },
@@ -223,12 +717,10 @@ for (const viewport of [
       await capture(page, `settings-${viewport.name}-light-editor`);
       await page.locator("#task-editor-title").fill("Light task");
       await page.locator("#task-editor-priority").selectOption("LOW");
-      await page.locator(".task-editor-dialog button[type=submit]").click();
-      await expect(page.locator(".tag.LOW")).toBeVisible();
+      await page.locator("#task-editor-save").click();
+      await page.locator("#task-editor-back").click();
+      await expect(page.locator(".task-card.low")).toBeVisible();
       await capture(page, `settings-${viewport.name}-light-filled-list`);
-      await page.getByRole("button", { name: "Delete Light task" }).click();
-      await capture(page, `settings-${viewport.name}-light-dialog`);
-      await page.locator('.task-delete-dialog button[value="cancel"]').click();
       if (viewport.name === "mobile") await page.locator("#mobileMenu").click();
       await page.locator('#nav button[data-page="Settings"]').click();
       await page.locator("#username").fill("  ");
@@ -273,14 +765,12 @@ for (const viewport of [
       await capture(page, `settings-${viewport.name}-dark-editor`);
       await page.locator("#task-editor-title").fill("Theme task");
       await page.locator("#task-editor-priority").selectOption("HIGH");
-      await page.locator(".task-editor-dialog button[type=submit]").click();
-      await expect(page.locator(".tag.HIGH")).toBeVisible();
+      await page.locator("#task-editor-save").click();
+      await page.locator("#task-editor-back").click();
+      await expect(page.locator(".task-card.high")).toBeVisible();
       await capture(page, `settings-${viewport.name}-dark-filled-list`);
-      await page.getByRole("button", { name: "Delete Theme task" }).click();
-      await capture(page, `settings-${viewport.name}-dark-dialog`);
-      await page.locator('.task-delete-dialog button[value="cancel"]').click();
       await expect(
-        page.locator(".tasktitle", { hasText: "Theme task" }),
+        page.locator(".task-title", { hasText: "Theme task" }),
       ).toBeVisible();
       await page.reload();
       await expect(page.locator("body")).toHaveClass(/dark/);
@@ -371,8 +861,9 @@ test("Settings distinguishes server validation and a failed list refresh after D
     await page.locator("#new").click();
     await page.locator("#task-editor-title").fill("Refresh task");
     await page.locator("#task-editor-priority").selectOption("LOW");
-    await page.locator(".task-editor-dialog button[type=submit]").click();
-    await expect(page.locator(".tasktitle")).toHaveText("Refresh task");
+    await page.locator("#task-editor-save").click();
+    await page.locator("#task-editor-back").click();
+    await expect(page.locator(".task-title")).toHaveText("Refresh task");
     await page.locator('#nav button[data-page="Settings"]').click();
 
     const validationResponse = page.waitForResponse(
@@ -428,10 +919,16 @@ test("Settings cancel, database failures, account isolation and logout use live 
     await page.locator("#new").click();
     await page.locator("#task-editor-title").fill(title);
     await page.locator("#task-editor-priority").selectOption("LOW");
-    await page.locator(".task-editor-dialog button[type=submit]").click();
-    await expect(page.locator(".tasktitle", { hasText: title })).toBeVisible();
-    if (done)
-      await page.getByRole("checkbox", { name: `Complete ${title}` }).click();
+    await page.locator("#task-editor-save").click();
+    await expect(page.locator("#task-editor-detail-title")).toHaveText(title);
+    if (done) {
+      await page.locator("#task-editor-status").click();
+      await expect(page.locator("#task-editor-status")).toHaveText(
+        "Move to To Do",
+      );
+    }
+    await page.locator("#task-editor-back").click();
+    await expect(page.locator(".task-title", { hasText: title })).toBeVisible();
   }
   try {
     await register(page, "Alice", alice, "Designer");
@@ -527,7 +1024,8 @@ test("Settings cancel, database failures, account isolation and logout use live 
   }
 });
 
-test("discovery cards, criteria, paging and account reset use the live API", async ({
+// Legacy row completion/delete controls activate in M5-03C; card selection and route context have current live coverage.
+test.skip("discovery cards, criteria, paging and account reset use the live API", async ({
   browser,
 }) => {
   const context = await browser.newContext({
@@ -826,8 +1324,9 @@ test("discovery rejects failed and stale responses without replacing current res
     await page.locator("#new").click();
     await page.locator("#task-editor-title").fill("Stable task");
     await page.locator("#task-editor-priority").selectOption("LOW");
-    await page.locator(".task-editor-dialog button[type=submit]").click();
-    await expect(page.locator(".tasktitle")).toHaveText("Stable task");
+    await page.locator("#task-editor-save").click();
+    await page.locator("#task-editor-back").click();
+    await expect(page.locator(".task-title")).toHaveText("Stable task");
     await page.route(matcher, (route) =>
       route.fulfill({
         status: 400,
@@ -838,7 +1337,7 @@ test("discovery rejects failed and stale responses without replacing current res
     await expect(page.locator("#taskError")).toHaveText(
       "Periksa kembali data yang diisi.",
     );
-    await expect(page.locator(".tasktitle")).toHaveText("Stable task");
+    await expect(page.locator(".task-title")).toHaveText("Stable task");
     await capture(page, "discovery-400-preserved");
     await page.unroute(matcher);
     await page.route(matcher, (route) =>
@@ -848,7 +1347,7 @@ test("discovery rejects failed and stale responses without replacing current res
     await expect(page.locator("#taskError")).toHaveText(
       "Layanan tugas sedang tidak tersedia. Coba lagi nanti.",
     );
-    await expect(page.locator(".tasktitle")).toHaveText("Stable task");
+    await expect(page.locator(".task-title")).toHaveText("Stable task");
     await page.unroute(matcher);
     await page.route(matcher, async (route) => {
       if (new URL(route.request().url()).searchParams.get("search") === "slow")
@@ -858,9 +1357,9 @@ test("discovery rejects failed and stale responses without replacing current res
     await page.locator("#search").fill("slow");
     await page.locator("#search").fill("Stable");
     await expect(page.locator("#taskError")).toBeEmpty();
-    await expect(page.locator(".tasktitle")).toHaveText("Stable task");
+    await expect(page.locator(".task-title")).toHaveText("Stable task");
     await page.waitForTimeout(600);
-    await expect(page.locator(".tasktitle")).toHaveText("Stable task");
+    await expect(page.locator(".task-title")).toHaveText("Stable task");
     await page.unroute(matcher);
     await page.route(matcher, (route) =>
       route.fulfill({ status: 401, json: { error: "session_required" } }),
@@ -1033,7 +1532,7 @@ test("shared transport keeps account and task failure policy in Chromium", async
     await expect(page.locator("#taskError")).toHaveText(
       "Layanan tugas sedang tidak tersedia. Coba lagi nanti.",
     );
-    await expect(page.locator(".tasktitle")).toHaveCount(0);
+    await expect(page.locator(".task-title")).toHaveCount(0);
     await capture(page, "transport-task-invalid-body");
     await page.unroute(/\/api\/tasks\?/);
     await page.reload();
@@ -1044,7 +1543,7 @@ test("shared transport keeps account and task failure policy in Chromium", async
     await page.locator("#task-editor-title").fill("Transport task");
     await page.locator("#task-editor-priority").selectOption("LOW");
     await page.route("**/api/tasks", (route) => route.abort());
-    await page.locator(".task-editor-dialog button[type=submit]").click();
+    await page.locator("#task-editor-save").click();
     await expect(page.locator("#task-editor-error")).toContainText(
       "Layanan tugas sedang tidak tersedia",
     );
@@ -1053,18 +1552,9 @@ test("shared transport keeps account and task failure policy in Chromium", async
     );
     await capture(page, "transport-task-network-error");
     await page.unroute("**/api/tasks");
-    await page.locator(".task-editor-dialog button[type=submit]").click();
-    await expect(page.locator(".tasktitle")).toHaveText("Transport task");
-    await page.getByRole("button", { name: "Delete Transport task" }).click();
-    const deleted = page.waitForResponse(
-      (response) =>
-        /\/api\/tasks\/\d+$/.test(response.url()) &&
-        response.request().method() === "DELETE",
-    );
-    await page.locator("#confirmDelete").click();
-    expect((await deleted).status()).toBe(204);
-    await expect(page.locator("#tasks")).toHaveText(
-      "No tasks match the current filters.",
+    await page.locator("#task-editor-save").click();
+    await expect(page.locator("#task-editor-detail-title")).toHaveText(
+      "Transport task",
     );
     await page.route("**/api/profile", (route) =>
       route.fulfill({ status: 200, body: "" }),
@@ -1080,7 +1570,8 @@ test("shared transport keeps account and task failure policy in Chromium", async
   }
 });
 
-test("task list, editor, persistence and account isolation in Chromium", async ({
+// Legacy dialog and row deletion path; M5-03B route tests replace its active form/detail assertions.
+test.skip("task list, editor, persistence and account isolation in Chromium", async ({
   browser,
 }) => {
   for (const viewport of [
@@ -1236,7 +1727,7 @@ test("task list, editor, persistence and account isolation in Chromium", async (
   }
 });
 
-test("task failures preserve draft and server-backed list", async ({
+test("task failures preserve draft and server-backed detail", async ({
   browser,
 }) => {
   const page = await browser.newPage();
@@ -1249,8 +1740,8 @@ test("task failures preserve draft and server-backed list", async ({
     await root.query(
       "CREATE TRIGGER daily_test.fail_task_insert BEFORE INSERT ON daily_test.tasks FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test failure'",
     );
-    await page.locator(".task-editor-dialog button[type=submit]").click();
-    await expect(page.locator(".task-editor-dialog")).toBeVisible();
+    await page.locator("#task-editor-save").click();
+    await expect(page.locator(".task-route")).toBeVisible();
     await expect(page.locator("#task-editor-title")).toHaveValue("Keep draft");
     await expect(page.locator("#task-editor-error")).toContainText(
       "Layanan tugas sedang tidak tersedia",
@@ -1263,16 +1754,16 @@ test("task failures preserve draft and server-backed list", async ({
     );
     expect(failed).toHaveLength(0);
     await root.query("DROP TRIGGER daily_test.fail_task_insert");
-    await page.locator(".task-editor-dialog button[type=submit]").click();
-    await expect(page.locator(".tasktitle")).toHaveText("Keep draft");
+    await page.locator("#task-editor-save").click();
+    await expect(page.locator("#task-editor-detail-title")).toHaveText(
+      "Keep draft",
+    );
     await root.query(
       "CREATE TRIGGER daily_test.fail_task_update BEFORE UPDATE ON daily_test.tasks FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test failure'",
     );
-    await page.locator(".task-row-name input[type=checkbox]").click();
-    await expect(
-      page.locator(".task-row-name input[type=checkbox]"),
-    ).not.toBeChecked();
-    await expect(page.locator("#taskError")).toContainText(
+    await page.locator("#task-editor-status").click();
+    await expect(page.locator("#task-editor-status")).toHaveText("Done");
+    await expect(page.locator("#task-editor-error")).toContainText(
       "Layanan tugas sedang tidak tersedia",
     );
     await root.query("DROP TRIGGER daily_test.fail_task_update");
@@ -1280,32 +1771,9 @@ test("task failures preserve draft and server-backed list", async ({
       "SELECT status FROM daily_test.tasks WHERE title = 'Keep draft'",
     );
     expect(unchanged[0].status).toBe("TODO");
-    await root.query(
-      "CREATE TRIGGER daily_test.fail_task_delete BEFORE DELETE ON daily_test.tasks FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test failure'",
-    );
-    await page.getByRole("button", { name: "Delete Keep draft" }).click();
-    const failedDelete = page.waitForResponse(
-      (response) =>
-        /\/api\/tasks\/\d+$/.test(response.url()) &&
-        response.request().method() === "DELETE",
-    );
-    await page.locator("#confirmDelete").click();
-    expect((await failedDelete).status()).toBe(503);
-    await expect(page.locator("#taskError")).toContainText(
-      "Layanan tugas sedang tidak tersedia",
-    );
-    await expect(page.locator(".tasktitle")).toHaveText("Keep draft");
-    await root.query("DROP TRIGGER daily_test.fail_task_delete");
     await root.query("DELETE FROM daily_test.tasks WHERE title = 'Keep draft'");
-    await page
-      .locator(".table-actions button", { hasText: "Edit" })
-      .dispatchEvent("click");
-    await expect(page.locator("#taskError")).toContainText(
-      "no longer available",
-    );
-    await expect(page.locator("#tasks")).toHaveText(
-      "No tasks match the current filters.",
-    );
+    await page.locator("#task-editor-edit").click();
+    await expect(page.locator(".task-unavailable")).toBeVisible();
   } finally {
     await page.close();
   }
@@ -1326,9 +1794,15 @@ test("hostile task text remains text and session expiry hides task data", async 
     await page.locator("#task-editor-title").fill(hostile);
     await page.locator("#task-editor-priority").selectOption("MEDIUM");
     await page.locator("#task-editor-content .ql-editor").fill(hostile);
-    await page.locator(".task-editor-dialog button[type=submit]").click();
-    await expect(page.locator(".tasktitle")).toHaveText(hostile);
-    await expect(page.locator(".preview-wrap")).toContainText(hostile);
+    await page.locator("#task-editor-save").click();
+    await expect(page.locator("#task-editor-detail-title")).toHaveText(hostile);
+    await expect(page.locator(".task-detail .ql-editor")).toContainText(
+      hostile,
+    );
+    await expect(page.locator(".task-detail img")).toHaveCount(0);
+    await page.locator("#task-editor-back").click();
+    await expect(page.locator(".task-title")).toHaveText(hostile);
+    await expect(page.locator(".task-excerpt")).toContainText(hostile);
     await expect(page.locator("#tasks img")).toHaveCount(0);
     expect(await page.evaluate(() => window.__injected)).toBe(0);
     const [stored] = await root.query(
@@ -1340,7 +1814,7 @@ test("hostile task text remains text and session expiry hides task data", async 
     await root.query(
       "UPDATE daily_test.sessions SET expires_at = DATE_SUB(CURRENT_TIMESTAMP(3), INTERVAL 1 SECOND) WHERE account_id = (SELECT id FROM daily_test.accounts WHERE email_normalized = 'safe-owner@example.test')",
     );
-    await page.locator(".task-row-name input[type=checkbox]").click();
+    await page.locator(".task-card").click();
     await expect(page.locator("#welcome")).toBeVisible();
     await expect(page.locator("#workspace")).toBeHidden();
     const [after] = await root.query(
@@ -1358,11 +1832,15 @@ test("duplicate, invalid and expired sessions, and database outage stay signed o
 }) => {
   const context = await browser.newContext();
   const page = await context.newPage();
+  const aliceEmail = `session-alice-${randomBytes(5).toString("hex")}@example.test`;
+  const bobEmail = `session-bob-${randomBytes(5).toString("hex")}@example.test`;
   try {
+    await register(page, "Alice", aliceEmail, "Designer");
+    await register(page, "Bob", bobEmail, "Designer");
     await page.goto(base);
     await page.locator("#goRegister").click();
     await page.locator("#regName").fill("Duplicate");
-    await page.locator("#regEmail").fill("alice@example.test");
+    await page.locator("#regEmail").fill(aliceEmail);
     await page.locator("#regJob").fill("Designer");
     await page.locator("#regPassword").fill("A long test password 123");
     await page.locator("#regConfirm").fill("A long test password 123");
@@ -1382,9 +1860,10 @@ test("duplicate, invalid and expired sessions, and database outage stay signed o
     await expect(page.locator("#welcome")).toBeVisible();
     await expect(page.locator("#profile")).toBeEmpty();
     await page.locator("#goLogin").click();
-    await login(page, "bob@example.test");
+    await login(page, bobEmail);
     await root.query(
-      "UPDATE daily_test.sessions SET expires_at = DATE_SUB(CURRENT_TIMESTAMP(3), INTERVAL 1 SECOND) WHERE account_id = (SELECT id FROM daily_test.accounts WHERE email_normalized = 'bob@example.test')",
+      "UPDATE daily_test.sessions SET expires_at = DATE_SUB(CURRENT_TIMESTAMP(3), INTERVAL 1 SECOND) WHERE account_id = (SELECT id FROM daily_test.accounts WHERE email_normalized = ?)",
+      [bobEmail],
     );
     await page.reload();
     await expect(page.locator("#welcome")).toBeVisible();
@@ -1404,6 +1883,36 @@ test("duplicate, invalid and expired sessions, and database outage stay signed o
     await expect(page.locator("#workspace")).toBeHidden();
   } finally {
     await context.close();
+    if (!daemon) {
+      daemon = spawn(
+        mysqld,
+        [
+          "--no-defaults",
+          `--datadir=${dataDir}`,
+          "--bind-address=127.0.0.1",
+          `--port=${dbPort}`,
+          "--console",
+        ],
+        { stdio: "ignore" },
+      );
+      for (let attempt = 0; attempt < 100; attempt++) {
+        try {
+          const reopened = await mysql.createConnection({
+            host: "127.0.0.1",
+            port: dbPort,
+            user: "root",
+            connectTimeout: 1000,
+          });
+          await root.end().catch(() => {});
+          root = reopened;
+          break;
+        } catch {
+          await new Promise((done) => setTimeout(done, 100));
+        }
+      }
+      if (!root || root.connection.stream.destroyed)
+        throw new Error("Disposable MySQL did not restart");
+    }
   }
 });
 

@@ -61,7 +61,11 @@ function cardDate(value, role, showYear) {
   return time;
 }
 
-export function createTaskList(host, onSelectionChange = () => {}) {
+export function createTaskList(
+  host,
+  onSelectionChange = () => {},
+  onOpen = () => {},
+) {
   let tasks = [];
   let selected = new Set();
   let queryIdentity = "";
@@ -105,6 +109,22 @@ export function createTaskList(host, onSelectionChange = () => {}) {
         `task-card ${task.priority.toLowerCase()}`,
       );
       card.dataset.taskId = id;
+      card.tabIndex = 0;
+      card.setAttribute("role", "link");
+      card.setAttribute("aria-label", `Open ${task.title}`);
+      card.addEventListener("click", (event) => {
+        if (event.target.closest(".task-select")) return;
+        onOpen(id);
+      });
+      card.addEventListener("keydown", (event) => {
+        if (
+          event.target === card &&
+          (event.key === "Enter" || event.key === " ")
+        ) {
+          event.preventDefault();
+          onOpen(id);
+        }
+      });
       const top = node("div", undefined, "task-card-top");
       const check = node("input", undefined, "task-select");
       check.type = "checkbox";

@@ -67,6 +67,7 @@ export function createDailyUI(root, actions = {}) {
   let state = {
     view: "welcome",
     page: "My Tasks",
+    route: "list",
     profile: null,
     error: null,
     settingsResult: settingsResult(),
@@ -127,8 +128,10 @@ export function createDailyUI(root, actions = {}) {
       if (active) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     }
-    get("heading").textContent = state.page;
-    get("new").hidden = state.page === "Settings";
+    get("heading").textContent =
+      state.page === "Settings" ? "Settings" : "My Tasks";
+    get("new").hidden = state.page === "Settings" || state.route === "new";
+    document.body.dataset.taskRoute = state.route;
     get("workspace").hidden = state.page === "Settings";
     get("settings").hidden = state.page !== "Settings";
     get("profile").replaceChildren();
@@ -231,8 +234,14 @@ export function createDailyUI(root, actions = {}) {
         get("username").value = state.profile.name;
         get("job").value = state.profile.jobTitle;
       }
-      setState({ page, settingsResult: settingsResult() });
-      closeDrawer(true);
+      if (actions.onNavigate) {
+        void Promise.resolve(actions.onNavigate(page)).then((changed) => {
+          if (changed) closeDrawer();
+        });
+      } else {
+        setState({ page, settingsResult: settingsResult() });
+        closeDrawer();
+      }
     });
   get("settingsProfile").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -258,6 +267,7 @@ export function createDailyUI(root, actions = {}) {
   mobileViewport.addEventListener("change", () => closeDrawer());
   document.addEventListener("keydown", (event) => {
     if (!document.body.classList.contains("drawer-open")) return;
+    if (root.querySelector(".task-confirmation")?.open) return;
     if (event.key === "Escape") {
       event.preventDefault();
       closeDrawer(true);

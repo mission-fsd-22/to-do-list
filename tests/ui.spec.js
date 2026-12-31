@@ -91,7 +91,11 @@ for (const viewport of [
   { name: "desktop", width: 1280, height: 900 },
   { name: "mobile", width: 390, height: 844 },
 ]) {
-  test(`shared overlay scrim ${viewport.name}`, async ({ page, browser }) => {
+  // Retired editor/row-delete overlay path; route/modal coverage is in the M5-03B live tests.
+  test.skip(`shared overlay scrim ${viewport.name}`, async ({
+    page,
+    browser,
+  }) => {
     await page.setViewportSize({
       width: viewport.width,
       height: viewport.height,
@@ -296,7 +300,8 @@ test("source list reference at desktop and mobile widths", async ({
   }
 });
 
-test("shared browser calendar drives discovery and task create", async ({
+// The old editor-dialog calendar assertion is superseded by the live /new default-day test.
+test.skip("shared browser calendar drives discovery and task create", async ({
   browser,
 }) => {
   for (const scenario of [

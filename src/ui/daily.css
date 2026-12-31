@@ -284,6 +284,10 @@ body.sidebar-collapsed #sidebarToggle svg {
   transform: rotate(180deg);
 }
 @media (max-width: 700px) {
+  body[data-task-route="detail"] #new,
+  body[data-task-route="edit"] #new {
+    display: none;
+  }
   main {
     margin: 0;
     padding: 20px 14px;
