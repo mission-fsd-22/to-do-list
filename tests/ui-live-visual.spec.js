@@ -15,7 +15,7 @@ import {
 
 installLiveHarness(test);
 
-test("M6-02 Report-Only CSP and auth shell styles on live routes", async ({
+test("M6-06 enforced CSP and auth shell styles on live routes", async ({
   page,
 }) => {
   test.setTimeout(120000);
@@ -24,6 +24,7 @@ test("M6-02 Report-Only CSP and auth shell styles on live routes", async ({
   const styles = [];
   const assets = [];
   const assetFailures = [];
+  const blockedProbes = [];
   const email = `csp-${randomBytes(5).toString("hex")}@example.test`;
   page.on("response", (response) => {
     if (response.url().includes("/vendor/quill/"))
@@ -51,8 +52,9 @@ test("M6-02 Report-Only CSP and auth shell styles on live routes", async ({
       enforced: response.headers()["content-security-policy"],
     });
     expect(responses.at(-1).status).toBe(200);
-    expect(responses.at(-1).reportOnly).toContain("style-src-attr 'none'");
-    expect(responses.at(-1).enforced).toBeUndefined();
+    expect(responses.at(-1).enforced).toContain("style-src-attr 'none'");
+    expect(responses.at(-1).enforced).not.toMatch(/unsafe-inline|unsafe-eval/);
+    expect(responses.at(-1).reportOnly).toBeUndefined();
   };
   try {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -123,6 +125,17 @@ test("M6-02 Report-Only CSP and auth shell styles on live routes", async ({
       .locator("#task-editor-title")
       .fill("<img src=x onerror=alert(1)>");
     await page.locator("#task-editor-priority").selectOption("LOW");
+    const pastDay = await page.evaluate(() => {
+      const day = new Date();
+      day.setDate(day.getDate() - 1);
+      return [
+        day.getFullYear(),
+        String(day.getMonth() + 1).padStart(2, "0"),
+        String(day.getDate()).padStart(2, "0"),
+      ].join("-");
+    });
+    await page.locator("#task-editor-start").fill(pastDay);
+    await page.locator("#task-editor-due").fill(pastDay);
     await page.locator("#task-editor-content .ql-editor").fill("Safe detail");
     await page.locator("#task-editor-content .ql-editor").click();
     await page.keyboard.press("ControlOrMeta+A");
@@ -139,13 +152,67 @@ test("M6-02 Report-Only CSP and auth shell styles on live routes", async ({
       "<img src=x onerror=alert(1)>",
     );
     await expect(page.locator(".task-detail img")).toHaveCount(0);
+    await expect(page.locator(".task-detail-badges .overdue")).toHaveText(
+      "Overdue",
+    );
+    await capture(page, "m6-06-detail-700-dark");
+    const badgeColors = [
+      await page
+        .locator(".task-detail-badges .overdue")
+        .evaluate((element) => ({
+          theme: "dark",
+          consumer: "detail",
+          background: getComputedStyle(element).backgroundColor,
+          color: getComputedStyle(element).color,
+        })),
+    ];
     await expect(page.locator(".task-detail .ql-editor")).toHaveAttribute(
       "contenteditable",
       "false",
     );
     await page.locator("#task-editor-back").click();
     await expect(page.locator(".task-card")).toHaveCount(1);
+    await expect(page.locator(".task-card .overdue")).toHaveText("Overdue");
+    await capture(page, "m6-06-list-700-dark");
+    badgeColors.push(
+      await page.locator(".task-card .overdue").evaluate((element) => ({
+        theme: "dark",
+        consumer: "card",
+        background: getComputedStyle(element).backgroundColor,
+        color: getComputedStyle(element).color,
+      })),
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.locator('#nav [data-page="Settings"]').click();
+    await page.locator("#theme").click();
+    await page.locator('#nav [data-page="My Tasks"]').click();
+    await expect(page.locator(".task-card .overdue")).toHaveText("Overdue");
+    await capture(page, "m6-06-list-1440-light");
+    badgeColors.push(
+      await page.locator(".task-card .overdue").evaluate((element) => ({
+        theme: "light",
+        consumer: "card",
+        background: getComputedStyle(element).backgroundColor,
+        color: getComputedStyle(element).color,
+      })),
+    );
     await visit(`/${id}`);
+    badgeColors.push(
+      await page
+        .locator(".task-detail-badges .overdue")
+        .evaluate((element) => ({
+          theme: "light",
+          consumer: "detail",
+          background: getComputedStyle(element).backgroundColor,
+          color: getComputedStyle(element).color,
+        })),
+    );
+    await capture(page, "m6-06-detail-1440-light");
+    for (const theme of ["dark", "light"]) {
+      const [detail, card] = badgeColors.filter((item) => item.theme === theme);
+      expect(detail.background).toBe(card.background);
+      expect(detail.color).toBe(card.color);
+    }
     await page.locator("#task-editor-edit").click();
     await visit(`/${id}/edit`);
     await page.locator("#task-editor-title").fill("Dirty title");
@@ -199,17 +266,45 @@ test("M6-02 Report-Only CSP and auth shell styles on live routes", async ({
     );
     const unknown = await page.request.get(`${base}/missing.js`);
     expect(unknown.status()).toBe(404);
-    expect(
-      unknown.headers()["content-security-policy-report-only"],
-    ).toBeUndefined();
-    expect(violations.every((event) => event.disposition === "report")).toBe(
+    expect(unknown.headers()["content-security-policy"]).toBeUndefined();
+    expect(violations).toEqual([]);
+    await page.evaluate(() => {
+      const inline = document.createElement("script");
+      inline.textContent = "window.__cspInlineRan = true";
+      document.head.append(inline);
+      const external = document.createElement("script");
+      external.src = "https://example.invalid/forbidden.js";
+      document.head.append(external);
+    });
+    await expect
+      .poll(
+        () =>
+          violations.filter((event) => event.disposition === "enforce").length,
+      )
+      .toBeGreaterThanOrEqual(2);
+    blockedProbes.push(...violations);
+    expect(await page.evaluate(() => window.__cspInlineRan)).toBeUndefined();
+    expect(blockedProbes.some((event) => event.blockedURI === "inline")).toBe(
       true,
     );
+    expect(
+      blockedProbes.some((event) =>
+        event.blockedURI.startsWith("https://example.invalid"),
+      ),
+    ).toBe(true);
     if (evidence)
       await writeFile(
         resolve(evidence, "m6-02-csp-observation.json"),
         JSON.stringify(
-          { responses, styles, assets, assetFailures, violations },
+          {
+            responses,
+            styles,
+            assets,
+            assetFailures,
+            badgeColors,
+            legitimateViolations: [],
+            blockedProbes,
+          },
           null,
           2,
         ),

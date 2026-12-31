@@ -20,7 +20,11 @@ async function probe(method, path, status, type, headers = {}) {
 
 try {
   const document = await probe("GET", "/", 200, /text\/html/);
-  assert.ok(document.headers.get("content-security-policy-report-only"));
+  assert.ok(document.headers.get("content-security-policy"));
+  assert.equal(
+    document.headers.get("content-security-policy-report-only"),
+    null,
+  );
   await probe("GET", "/login", 200, /text\/html/);
   await probe("GET", "/new", 200, /text\/html/);
   await probe("GET", "/main.js", 200, /javascript/);

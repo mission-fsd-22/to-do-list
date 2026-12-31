@@ -17,6 +17,8 @@ body {
   --accent: #365d74;
   --accent-contrast: #fff;
   --danger: #b34d4d;
+  --overdue-badge-bg: #9f3535;
+  --overdue-badge-text: #fff;
   --scrim: #161b1766;
   --sidebar-width: 230px;
 }
@@ -30,6 +32,8 @@ body.dark {
   --accent: #9bbbd0;
   --accent-contrast: #182630;
   --danger: #ef9999;
+  --overdue-badge-bg: #ef9999;
+  --overdue-badge-text: #2c1d1d;
 }
 body.sidebar-collapsed {
   --sidebar-width: 64px;

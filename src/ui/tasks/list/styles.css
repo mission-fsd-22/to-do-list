@@ -100,14 +100,9 @@
   line-height: 1.1;
 }
 .task-badge.overdue {
-  color: white;
-  background: #9f3535;
-  border-color: #9f3535;
-}
-.dark .task-badge.overdue {
-  color: #2c1d1d;
-  background: #ef9999;
-  border-color: #ef9999;
+  color: var(--overdue-badge-text);
+  background: var(--overdue-badge-bg);
+  border-color: var(--overdue-badge-bg);
 }
 .task-priority {
   padding: 3px 2px;

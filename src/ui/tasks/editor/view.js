@@ -6,6 +6,7 @@ import {
   validTaskContent,
 } from "../shared/rich-content.js";
 import { localDay } from "../shared/local-calendar.js";
+import { isOverdue } from "../shared/overdue.js";
 
 const time = (value) => {
   const date = new Date(value);
@@ -244,7 +245,7 @@ export function createTaskEditor(
     get("priority-value").textContent =
       task.priority[0] + task.priority.slice(1).toLowerCase();
     get("priority-value").classList.add(task.priority.toLowerCase());
-    if (task.status === "TODO" && task.dueDate && task.dueDate < localDay()) {
+    if (isOverdue(task)) {
       const badge = document.createElement("span");
       badge.className = "overdue";
       badge.textContent = "Overdue";

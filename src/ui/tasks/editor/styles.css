@@ -175,14 +175,9 @@ body:not([data-task-route="list"]) #workspace {
   font-weight: 700;
 }
 .task-detail-badges .overdue {
-  background: #9f3535;
-  border-color: #9f3535;
-  color: #fff;
-}
-.dark .task-detail-badges .overdue {
-  background: #ef9999;
-  border-color: #ef9999;
-  color: #2c1d1d;
+  background: var(--overdue-badge-bg);
+  border-color: var(--overdue-badge-bg);
+  color: var(--overdue-badge-text);
 }
 .task-detail-badges .medium {
   background: #f4e7ae;

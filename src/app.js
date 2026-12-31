@@ -8,7 +8,7 @@ import {
 } from "./account/routes.js";
 import { registerTaskRoutes } from "./task/routes.js";
 
-const reportOnlyPolicy =
+const contentSecurityPolicy =
   "default-src 'none'; script-src 'self'; style-src-elem 'self'; style-src-attr 'none'; connect-src 'self'; img-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 const documentRoute = /^\/[^/.]+(?:\/edit)?$/;
 
@@ -25,7 +25,7 @@ export function createApp(pool, { cookieSecure = false } = {}) {
           !request.path.startsWith("/api/") &&
           request.path !== "/health"))
     ) {
-      response.set("Content-Security-Policy-Report-Only", reportOnlyPolicy);
+      response.set("Content-Security-Policy", contentSecurityPolicy);
     }
     next();
   });

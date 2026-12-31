@@ -1,5 +1,5 @@
 /* global document, window */
-import { localDay } from "../shared/local-calendar.js";
+import { isOverdue } from "../shared/overdue.js";
 import { validTaskContent } from "../shared/rich-content.js";
 
 const node = (tag, content, className) => {
@@ -26,10 +26,6 @@ function modifiedLabel(value, now = Date.now()) {
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `Modified ${hours}h ago`;
   return `Modified ${Math.floor(hours / 24)}d ago`;
-}
-
-function overdue(task) {
-  return task.status === "TODO" && task.dueDate && task.dueDate < localDay();
 }
 
 function cardDate(value, role, showYear) {
@@ -136,7 +132,7 @@ export function createTaskList(
         announce();
       });
       const badges = node("div", undefined, "task-badges");
-      if (overdue(task))
+      if (isOverdue(task))
         badges.append(node("span", "Overdue", "task-badge overdue"));
       badges.append(
         node("span", task.status === "DONE" ? "Done" : "To Do", "task-badge"),
