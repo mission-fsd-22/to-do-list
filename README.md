@@ -17,4 +17,6 @@ HTTP carries login, session cookies, and tasks without encryption. Use this only
 
 Quality commands: `npm run lint`, `npm run format:check`, `npm test` (Playwright Chromium), and `npm run test:db`. The DB integration command creates a temporary localhost MySQL instance, runs the migration twice, tests schema/empty state/health, and removes its temporary data. Set `DAILY_MYSQLD_PATH` if `mysqld` is installed elsewhere. The browser command needs the matching Chromium installed with `npx playwright install chromium`.
 
+For UUID database startup, backup, restore, and outage recovery, see [docs/mysql-operations.md](docs/mysql-operations.md). The disposable recovery drill is `node tests/backup-restore-drill.js`.
+
 The credential, session, cookie, and HTTPS handoff for the next backend ticket is in [docs/account-session-handoff.md](docs/account-session-handoff.md).
