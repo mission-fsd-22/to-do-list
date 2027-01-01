@@ -146,7 +146,9 @@ test("M6-06 enforced CSP and auth shell styles on live routes", async ({
     await page.locator('#task-editor-ribbon .ql-list[value="check"]').click();
     await page.locator('#task-editor-ribbon [data-action="divider"]').click();
     await page.locator("#task-editor-save").click();
-    await expect(page).toHaveURL(/\/\d+$/);
+    await expect(page).toHaveURL(
+      /\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    );
     const id = page.url().split("/").at(-1);
     await expect(page.locator("#task-editor-detail-title")).toHaveText(
       "<img src=x onerror=alert(1)>",
