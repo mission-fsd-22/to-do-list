@@ -1,0 +1,71 @@
+.auth-screen {
+  display: none;
+  min-height: 100dvh;
+  place-items: center;
+  padding: 24px;
+}
+.signed-out .auth-screen {
+  display: grid;
+}
+.signed-out aside,
+.signed-out main,
+.signed-out .mobile-bar,
+.signed-out #drawerBackdrop {
+  display: none !important;
+}
+.auth-card {
+  width: min(100%, 420px);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 32px;
+  display: grid;
+  gap: 18px;
+}
+.auth-brand {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--accent);
+  text-align: center;
+}
+.auth-card h1 {
+  font-size: 24px;
+  margin: 0;
+}
+.auth-card p {
+  margin: 0;
+}
+#welcome .welcome-login {
+  margin-top: 24px;
+}
+#welcome .welcome-register {
+  margin-top: 10px;
+}
+.auth-card form {
+  display: grid;
+  gap: 14px;
+}
+.auth-card label {
+  display: grid;
+  gap: 6px;
+  font-weight: 550;
+}
+.auth-card input,
+.auth-card button {
+  width: 100%;
+  min-height: 42px;
+}
+.auth-card [hidden] {
+  display: none !important;
+}
+.auth-card .auth-link {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+}
+.auth-card .danger {
+  min-height: 18px;
+}
+.auth-card small {
+  text-align: center;
+}

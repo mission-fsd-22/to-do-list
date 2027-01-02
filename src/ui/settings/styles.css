@@ -1,0 +1,34 @@
+#settings {
+  margin-top: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 16px;
+}
+#settings h2 {
+  font-size: 18px;
+  margin: 16px 0;
+}
+#settings h2:not(:first-child) {
+  margin-top: 16px;
+}
+#settingsProfile {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+#settingsProfile input {
+  width: min(100%, 180px);
+}
+#settingsProfile button {
+  margin-top: 8px;
+}
+#settingsMessage {
+  margin: 8px 0;
+}
+#settingsMessage:empty {
+  display: none;
+}
+#settings #clear {
+  color: var(--danger);
+}
